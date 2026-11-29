@@ -29,7 +29,7 @@ user guide, CONTRIBUTING.md covers build, CI and releasing.
 
 ## Build and test
 
-The build tool is the Kotlin toolchain through the `./kotlin` wrapper (pinned 0.13.0). It downloads itself on first
+The build tool is the Kotlin toolchain through the `./kotlin` wrapper (pinned 0.14.1). It downloads itself on first
 use; there is no Gradle build file. Run from the repo root.
 
 | You changed | Run | Where |

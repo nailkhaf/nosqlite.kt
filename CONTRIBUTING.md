@@ -22,7 +22,7 @@ three jobs:
 | Android build | Linux | `./kotlin build -p android`: main and test sources compile for Android |
 | iOS tests | macOS | `./kotlin test -p iosSimulatorArm64`: the common tests on the iOS simulator |
 
-Android is build-only for now. Kotlin toolchain 0.13.0 runs Android tests on the host JVM, and the Android artifact
+Android is build-only for now. Kotlin toolchain 0.14.1 runs Android tests on the host JVM, and the Android artifact
 of `androidx.sqlite:sqlite-bundled` ships `libsqliteJni` only for Android ABIs, so it can't load there; the
 toolchain has no device or instrumented test runner yet. The same common tests run on the JVM and the iOS simulator.
 
