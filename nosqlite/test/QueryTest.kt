@@ -240,6 +240,23 @@ internal class QueryTest {
     }
 
     @Test
+    fun `firstOrNull reads the first document the query selects`() = runTest {
+        val empty = NoSqlite { +Users }
+        assertEquals(null, empty.read { Users.firstOrNull<User>() })
+
+        val db = database()
+        db.read {
+            assertEquals(alan, Users.firstOrNull<User> { where { "age" gt 40 } })
+            assertEquals(null, Users.firstOrNull<User> { where { "age" gt 50 } })
+            assertEquals(alan, Users.firstOrNull<User> { orderBy { "age".desc } })
+            assertEquals(grace, Users.firstOrNull<User> { orderBy { "age".asc; "id".asc }; offset(2) })
+            assertEquals(ada, Users.firstOrNull(User.serializer()) { orderBy { "id".asc } })
+        }
+        val limit = assertFailsWith<IllegalStateException> { db.read { Users.firstOrNull<User> { limit(2) } } }
+        assertEquals("limit is already set", limit.message)
+    }
+
+    @Test
     fun `count counts matching documents`() = runTest {
         val db = database()
 

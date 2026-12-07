@@ -166,6 +166,19 @@ internal class LookupTest {
     }
 
     @Test
+    fun `firstOrNull of a lookup reads the first document found`() = runTest {
+        val db = database()
+
+        db.read {
+            assertEquals(ada, Users.byId().firstOrNull<User>())
+            assertEquals(grace, Users.byId(reversed = true).firstOrNull<User>())
+            assertEquals(byron, Users.byAge(36).firstOrNull<User> { where { "name.first" eq "Byron" } })
+            assertEquals(null, Users.byAge(99).firstOrNull<User>())
+            assertEquals(grace, Users.byAge(36).firstOrNull(User.serializer()) { orderBy { "id".desc } })
+        }
+    }
+
+    @Test
     fun `leading values of a composite index find its prefix in index order`() = runTest {
         val db = database()
 
