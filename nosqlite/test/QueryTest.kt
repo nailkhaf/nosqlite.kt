@@ -132,17 +132,17 @@ internal class QueryTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(linus, grace, ada, alan), Users.list<User> { orderBy { User::age.asc; User::id.desc } })
-            assertEquals(listOf(alan, ada, grace, linus), Users.list<User> { orderBy { User::age.desc; User::id.asc } })
-            assertEquals(listOf(ada, alan, grace, linus), Users.list<User> { orderBy { User::id.asc } })
-            assertEquals(listOf(linus, grace, alan, ada), Users.list<User> { orderBy { User::id.desc } })
+            assertEquals(listOf(linus, grace, ada, alan), Users.list<User> { orderBy { "age".asc; "id".desc } })
+            assertEquals(listOf(alan, ada, grace, linus), Users.list<User> { orderBy { "age".desc; "id".asc } })
+            assertEquals(listOf(ada, alan, grace, linus), Users.list<User> { orderBy { "id".asc } })
+            assertEquals(listOf(linus, grace, alan, ada), Users.list<User> { orderBy { "id".desc } })
         }
 
         for (order in listOf<OrderScope.() -> Unit>(
-            { User::age.asc; User::id.desc },
-            { User::age.desc; User::id.asc },
-            { User::id.asc },
-            { User::id.desc },
+            { "age".asc; "id".desc },
+            { "age".desc; "id".asc },
+            { "id".asc },
+            { "id".desc },
         )) {
             val sql = Queries.selectSql(Users.name, query { orderBy(order) }).sql
             val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
@@ -157,12 +157,12 @@ internal class QueryTest {
 
         db.read {
             val firstPage = Users.list<User> {
-                orderBy { User::id.asc }
+                orderBy { "id".asc }
                 limit(2)
             }
             val secondPage = Users.list<User> {
-                where { User::id gt firstPage.last().id }
-                orderBy { User::id.asc }
+                where { "id" gt firstPage.last().id }
+                orderBy { "id".asc }
                 limit(2)
             }
             assertEquals(listOf(ada, alan), firstPage)
@@ -172,8 +172,8 @@ internal class QueryTest {
         val select = Queries.selectSql(
             Users.name,
             query {
-                where { User::id gt ada.id }
-                orderBy { User::id.asc }
+                where { "id" gt ada.id }
+                orderBy { "id".asc }
                 limit(2)
             },
         )

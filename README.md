@@ -9,9 +9,8 @@ A Kotlin Multiplatform document store on SQLite JSONB with kotlinx.serialization
 
 Documents are JSON objects stored as JSONB, one STRICT table per collection. Each read decodes them into the
 `@Serializable` class it asks for, and an update is a JSON merge patch, so fields the app doesn't know yet, such as
-ones a newer backend sent, survive it. Fields are named by property references
-(`User::age`, `User::name / Name::last`) or by their JSON keys (`"age"`, `"name.last"`), and a document is addressed
-by its `id`.
+ones a newer backend sent, survive it. Fields are named by their JSON keys (`"age"`, `"name.last"`), and a document
+is addressed by its `id`.
 
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
@@ -64,8 +63,8 @@ data class Name(val first: String, val last: String)
 data class User(val id: Uuid, val email: String, val name: Name, val age: Int, val tags: List<String> = emptyList())
 
 object Users : Collection("users") {
-    val byAge = index(User::age)
-    val byName = index(User::name / Name::last, User::name / Name::first)
+    val byAge = index("age")
+    val byName = index("name.last", "name.first")
 }
 
 val db = NoSqlite({ "app.db" }) { +Users }
@@ -77,7 +76,7 @@ db.write {
     Users.insert(User(adaId, "ada@example.com", Name("Ada", "Lovelace"), 36, listOf("kotlin")))
     Users.upsert(User(alanId, "alan@example.com", Name("Alan", "Turing"), 41))
     Users.byId(alanId).update(User(alanId, "alan@example.com", Name("Alan", "Turing"), 42))
-    Users.delete { User::age lt 18 }
+    Users.delete { "age" lt 18 }
 }
 
 db.read {
@@ -85,20 +84,20 @@ db.read {
     val raw: JsonObject? = Users.byId(adaId).get<JsonObject>()
     val lovelaces: List<User> = Users.byName("Lovelace").list<User>()
     val adults: List<User> = Users.list<User> {
-        where { (User::age gte 18) and (User::tags contains "kotlin") }
+        where { ("age" gte 18) and ("tags" contains "kotlin") }
         orderBy {
-            User::age.desc
-            (User::name / Name::last).asc
+            "age".desc
+            "name.last".asc
         }
         limit(20)
     }
-    val count: Long = Users.count { User::age gte 18 }
-    val hasAdults: Boolean = Users.exists { User::age gte 18 }
+    val count: Long = Users.count { "age" gte 18 }
+    val hasAdults: Boolean = Users.exists { "age" gte 18 }
     Users.forEach<User> { user -> println(user) }
 }
 
 with(db) {
-    Users.observe<User> { where { User::age gte 18 } }.collect { adults -> render(adults) }
+    Users.observe<User> { where { "age" gte 18 } }.collect { adults -> render(adults) }
     Users.byId(adaId).observe<User>().collect { ada -> render(ada) }
 }
 ```
@@ -128,13 +127,14 @@ fails to open with `NoSqliteException.UnsupportedSqlite`.
 ### Fields
 
 A field is its JSON key, as stored: `"age"`, `"name.last"` for a nested object, and the serial name of a property
-renamed with `@SerialName`. Keys are identifiers.
+renamed with `@SerialName`. Keys are identifiers. The document id is the JSON key `id`, so a property that serializes
+under another name is not the id.
 
 ### Indexes
 
 `index("age")` takes one field or several, in order, and an optional `where` that makes the index partial:
 `index("nickname", where = { "active".isTrue() })`. For mixed sort directions, pass a key block:
-`index { Task::done.asc; Task::id.desc }` (also with an optional `where`). Each index is named
+`index { "done".asc; "id".desc }` (also with an optional `where`). Each index is named
 `nsq_idx_<collection>_` plus a hash of its definition, so a changed index is dropped and created again when the
 database opens, and a removed one dropped.
 
@@ -232,8 +232,9 @@ Users.list<User> {
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains` and `overlaps` for an array field, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for
 ASCII), `isTrue()`, `isFalse()`, `isNull()`, `isNotNull()`, combined with `and`, `or` and `not`. String `isIn` takes
-`Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)` (property references
-accept `List<Int>` directly). `Float` has no overload,
+`Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)`. A `Boolean` compares
+as 1 and 0 and a `Uuid` as `Uuid.toString()`. Null is `isNull()` or `isNotNull()`; the other operators take a
+non-null value. `Float` has no overload,
 because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a fraction as a `Double`
 (`"ratio" eq 0.1`). `Short`, `Byte` and other number types are the same. Other values compare as they are stored,
 so an enum as its serial name (`"role" eq "member"`). A `Double` that is `NaN` or infinite is rejected when the
@@ -251,30 +252,15 @@ types `isIn` takes:
 Without `orderBy`, a collection read has an unspecified order, and equal sort keys have an unspecified order. Add `id`
 as the last sort key when a stable order matters. With `Uuid.generateV7()`, `Users.byId().list<User>()` reads in
 creation order (and `Users.byId(reversed = true)` newest first) using the built-in `id` index without a temp B-tree,
-and a composite index ending in `id` (such as `val byDone = index { Task::done.asc; Task::id.desc }`) makes
+and a composite index ending in `id` (such as `val byDone = index { "done".asc; "id".desc }`) makes
 `Tasks.byDone().observe<Task>()` and `Tasks.byDone(false).list<Task>()` zero-sort without repeating the sort keys.
 For large lists, prefer keyset pagination over `offset`:
-`Users.byId().list<User> { where { User::id gt lastId }; limit(20) }` seeks directly into the `id` index, and
-`Users.byName("Lovelace").list<User> { where { (User::name / Name::first) gt "Ada" } }` seeks both columns of a
+`Users.byId().list<User> { where { "id" gt lastId }; limit(20) }` seeks directly into the `id` index, and
+`Users.byName("Lovelace").list<User> { where { "name.first" gt "Ada" } }` seeks both columns of a
 composite index.
 
 `forEach` reads one row at a time from an open cursor, so a large result never sits in memory, and its action can
 run other queries in that same transaction, one at a time.
-
-### Property references
-
-Fields can also be named by property references, which the compiler checks: `User::age gte 18`,
-`User::name / Name::last` for a nested field, `User::age.asc` in `orderBy`, and `index(User::name / Name::last)` in a
-collection. A property reference names the field by its property name, so a
-property renamed with `@SerialName` is named by its string instead. The document id is the JSON key `id`, so a property
-that serializes under another name is not the id.
-A comparison accepts a value of the property's type when that type is an SQL scalar or `Uuid`: `String`, `Int`, `Long`,
-`Double`, `Boolean` (compared as 1 and 0, with `isTrue()`/`isFalse()`) or `Uuid` (compared as `Uuid.toString()`).
-`User::age gte 18` compiles. `User::age gte "18"` does not.
-Null is `isNull()` or `isNotNull()`, including on a nullable property; the other operators take a non-null value.
-An enum, `Float`, `Char`, unsigned type, value class or other type has no overload, so name that field by its
-string key. Sorting and declaring an index take any property. Each typed call builds the same condition, sort key
-or index as its string form, so the two mix freely.
 
 ### Observing
 
