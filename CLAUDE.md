@@ -1,4 +1,4 @@
-# AGENTS.md
+# CLAUDE.md
 
 nosqlite is a Kotlin Multiplatform document store on SQLite JSONB with kotlinx.serialization, published as
 `io.github.nailkhaf:nosqlite`. It is an early 0.0.x library: the API and on-disk format may change. Every SQLite
