@@ -258,10 +258,13 @@ kept in a `val` and used nowhere still applies.
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains` and `overlaps` for an array field, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for
 ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs
-`map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`. `"deletedAt" eq null` finds a field that is null or missing and
-`"deletedAt" neq null` one that is present; `eq` and `neq` take a nullable variable the same way, so
-`"nickname" eq nickname` needs no `if`. The other operators take a non-null value. `Float` has no overload,
-because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a fraction as a `Double`
+`map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`.
+
+`"deletedAt" eq null` finds a field that is null or missing and `"deletedAt" neq null` one that is present. `eq` and
+`neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
+non-null value.
+
+`Float` has no overload, because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a fraction as a `Double`
 (`"ratio" eq 0.1`). `Short`, `Byte` and other number types are the same. Other values compare as they are stored,
 so an enum as its serial name (`"role" eq "member"`). A `Double` that is `NaN` or infinite is rejected when the
 condition is built.
