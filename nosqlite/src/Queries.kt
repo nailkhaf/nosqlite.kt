@@ -68,6 +68,9 @@ internal object Queries {
     fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
         selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
 
+    // A key with a space, which no Path can name.
+    private const val MISSING = "\$.\"nsq missing\""
+
     fun selectSql(collection: String, query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
@@ -78,7 +81,20 @@ internal object Queries {
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
-        return Fragment("SELECT json(data) FROM ${table(collection)}") + where(query.condition) + page
+        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page
+    }
+
+    /**
+     * The whole document, or only [fields] of it in its shape. `json_set` creates the objects a nested field needs;
+     * a field the document doesn't have is set at a key no [Path] can name, which is then removed.
+     */
+    private fun document(fields: List<Path>?): String {
+        if (fields == null) return "json(data)"
+        val sets = fields.joinToString(", ") {
+            "CASE WHEN json_type(data, '${it.jsonPath}') IS NULL THEN '$MISSING' ELSE '${it.jsonPath}' END, " +
+                "data -> '${it.jsonPath}'"
+        }
+        return "json_remove(json_set('{}', $sets), '$MISSING')"
     }
 
     fun count(collection: String, condition: Where?): Statement<Unit, Long> =

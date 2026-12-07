@@ -15,7 +15,8 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array `contains` and `overlaps`, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array `contains` and `overlaps`, field selection, ordering, `limit` and `offset`; lookups by
+  index and by id
 - Streaming with an open cursor (`forEach`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -277,6 +278,12 @@ types `isIn` takes:
 "tags" contains listOf("kotlin", "sqlite")  // has all of them; an empty list matches every document
 "tags" overlaps listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
 ```
+
+`select("id", "name.last")` reads only those fields of each document, in its shape
+(`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
+still reads the stored document. A selected field a document doesn't have is left out, so the class default applies;
+a stored `null` stays `null`.
+`select` works in every read that takes a query: `list`, `firstOrNull`, `forEach` and `observe`.
 
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An

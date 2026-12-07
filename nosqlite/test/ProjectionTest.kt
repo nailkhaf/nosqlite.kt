@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /** Covers reading documents as different types, and typed updates keeping the fields their type doesn't declare. */
 internal class ProjectionTest {
@@ -61,6 +62,75 @@ internal class ProjectionTest {
             )
         }
         assertEquals(Summary(ada), with(db) { Profiles.byId(ada).observe<Summary>().first() })
+    }
+
+    @Serializable
+    data class City(val id: Uuid, val address: Address)
+
+    @Serializable
+    data class Nick(val id: Uuid, val nickname: String? = null, val plan: String = "free")
+
+    @Test
+    fun `select reads only the fields it names, in the document's shape`() = runTest {
+        val db = seeded()
+
+        db.read {
+            assertEquals(
+                json("""{"id":"$ada","address":{"city":"London"},"plan":"pro"}"""),
+                Profiles.list<JsonObject> { select("id", "address.city", "plan") }.single(),
+            )
+            assertEquals(
+                json("""{"address":{"city":"London","zip":"N1"}}"""),
+                Profiles.firstOrNull<JsonObject> { select("address", "address.zip") },
+            )
+            assertEquals(
+                City(ada, Address("London")),
+                Profiles.byId().firstOrNull<City> { select("id", "address.city") },
+            )
+        }
+    }
+
+    @Test
+    fun `a selected field that is missing is left out, and a null one stays null`() = runTest {
+        val db = seeded()
+        db.write { Profiles.insert(json("""{"id":"$alan","address":{"city":"Paris"},"nickname":null}""")) }
+
+        val read = db.read { Profiles.list<JsonObject> { select("id", "nickname", "plan", "address.zip") } }
+        val nicks = db.read { Profiles.list<Nick> { select("id", "nickname", "plan"); orderBy { "id".asc } } }
+
+        assertEquals(
+            setOf(
+                json("""{"id":"$ada","nickname":"countess","plan":"pro","address":{"zip":"N1"}}"""),
+                json("""{"id":"$alan","nickname":null}"""),
+            ),
+            read.toSet(),
+        )
+        assertEquals(listOf(Nick(ada, "countess", "pro"), Nick(alan, null, "free")), nicks)
+    }
+
+    @Test
+    fun `select applies to every read that takes a query`() = runTest {
+        val db = seeded()
+        val streamed = mutableListOf<JsonObject>()
+
+        db.read { Profiles.forEach<JsonObject>({ select("plan") }) { streamed += it } }
+        val observed = with(db) { Profiles.observe<JsonObject> { select("plan") }.first() }
+
+        assertEquals(listOf(json("""{"plan":"pro"}""")), streamed)
+        assertEquals(listOf(json("""{"plan":"pro"}""")), observed)
+    }
+
+    @Test
+    fun `select is set once and names at least one valid field`() {
+        assertEquals(
+            "select is already set",
+            assertFailsWith<IllegalStateException> { query { select("id"); select("plan") } }.message,
+        )
+        assertEquals(
+            "select needs at least one field",
+            assertFailsWith<IllegalArgumentException> { query { select() } }.message,
+        )
+        assertFailsWith<IllegalArgumentException> { query { select("not a key") } }
     }
 
     @Test

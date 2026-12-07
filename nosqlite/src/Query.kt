@@ -17,7 +17,13 @@ internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Bo
 /** The parts of a query, set in [QueryScope]: `{ where { "age" gte 18 } }`. */
 public typealias QueryBlock = QueryScope.() -> Unit
 
-internal data class Query(val condition: Where?, val orderBy: List<Order>, val limit: Int, val offset: Int)
+internal data class Query(
+    val condition: Where?,
+    val orderBy: List<Order>,
+    val limit: Int,
+    val offset: Int,
+    val fields: List<Path>? = null,
+)
 
 /**
  * Builds a query: which documents, in what order, and which page. Each part is set at most once:
@@ -41,6 +47,17 @@ public class QueryScope internal constructor() {
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
     private var offset: Int? = null
+    private var fields: List<Path>? = null
+
+    /**
+     * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
+     * `{"id": …, "name": {"last": …}}`. A field a document doesn't have is left out, so the type's default applies.
+     */
+    public fun select(vararg fields: String) {
+        check(this.fields == null) { "select is already set" }
+        require(fields.isNotEmpty()) { "select needs at least one field" }
+        this.fields = fields.map(::Path)
+    }
 
     /** Which documents match every condition written in [condition]; a block that writes none matches all. */
     public fun where(condition: Condition) {
@@ -69,7 +86,7 @@ public class QueryScope internal constructor() {
         this.offset = offset
     }
 
-    internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0)
+    internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields)
 }
 
 /** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
