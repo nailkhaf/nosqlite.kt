@@ -264,10 +264,10 @@ ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles
 `neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
 non-null value.
 
-`Float` has no overload, because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a fraction as a `Double`
-(`"ratio" eq 0.1`). `Short`, `Byte` and other number types are the same. Other values compare as they are stored,
-so an enum as its serial name (`"role" eq "member"`). A `Double` that is `NaN` or infinite is rejected when the
-condition is built.
+`Float` has no overload, because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a
+fraction as a `Double` (`"ratio" eq 0.1`). `Short`, `Byte` and other number types are the same. Other values compare
+as they are stored, so an enum as its serial name (`"role" eq "member"`). A `Double` that is `NaN` or infinite is
+rejected when the condition is built.
 
 An array field is tested for one element, for every value of a list, or for any of them. A list takes the value
 types `isIn` takes:
