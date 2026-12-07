@@ -45,8 +45,13 @@ public abstract class Collection(public val name: String, public val tracked: Bo
      * An index on the sort [keys] built in [OrderScope], each with its direction (`"done".asc`, `"id".desc`);
      * with [where] only matching documents are indexed.
      */
-    protected fun index(where: Condition? = null, keys: OrderScope.() -> Unit): Index.Many =
-        register(Index.Many(this, OrderScope().apply(keys).keys.toList(), where?.let(::where)))
+    protected fun index(where: Condition? = null, keys: OrderScope.() -> Unit): Index.Many {
+        val orders = OrderScope().apply(keys).keys.toList()
+        // SQLite indexes have no null placement, so they serve only the default one.
+        val placed = orders.firstOrNull { it.placesNulls }
+        require(placed == null) { "An index key can't set nullsFirst: $placed" }
+        return register(Index.Many(this, orders, where?.let(::where)))
+    }
 
     private fun register(index: Index.Many): Index.Many {
         require(indexes.none { it.name == index.name }) { "Collection '$name' declares $index more than once" }

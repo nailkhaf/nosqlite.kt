@@ -280,6 +280,10 @@ types `isIn` takes:
 "tags" containsAny listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
 ```
 
+`"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
+`"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An
+`index { }` key block keeps the default placement and rejects `nullsFirst`.
+
 Without `orderBy`, a collection read has an unspecified order, and equal sort keys have an unspecified order. Add `id`
 as the last sort key when a stable order matters. With `Uuid.generateV7()`, `Users.byId().list<User>()` reads in
 creation order (and `Users.byId(reversed = true)` newest first) using the built-in `id` index without a temp B-tree,
