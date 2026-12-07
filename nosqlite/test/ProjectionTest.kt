@@ -71,7 +71,7 @@ internal class ProjectionTest {
     data class Nick(val id: Uuid, val nickname: String? = null, val plan: String = "free")
 
     @Test
-    fun `select reads only the fields it names, in the document's shape`() = runTest {
+    fun `select reads only the fields it names in the document's shape`() = runTest {
         val db = seeded()
 
         db.read {
@@ -91,7 +91,7 @@ internal class ProjectionTest {
     }
 
     @Test
-    fun `a selected field that is missing is left out, and a null one stays null`() = runTest {
+    fun `a selected field that is missing is left out and a null one stays null`() = runTest {
         val db = seeded()
         db.write { Profiles.insert(json("""{"id":"$alan","address":{"city":"Paris"},"nickname":null}""")) }
 
