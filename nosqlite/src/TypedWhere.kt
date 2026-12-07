@@ -467,4 +467,4 @@ private fun Field<*, *>.compare(comparison: Comparison, value: Any): Where =
 
 private fun Field<*, *>.oneOf(values: Iterable<*>): Where = Where.In(Path(path), values.map(::sqlValue))
 
-private fun Field<*, *>.element(value: Any): Where = Where.Contains(Path(path), sqlValue(value))
+private fun Field<*, *>.element(value: Any): Where = Where.Contains(Path(path), listOf(sqlValue(value)))

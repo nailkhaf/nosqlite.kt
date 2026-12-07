@@ -16,7 +16,7 @@ by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array `contains`, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array `contains` and `overlaps`, ordering, `limit` and `offset`; lookups by index and by id
 - Streaming with an open cursor (`forEach`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -230,14 +230,23 @@ Users.list<User> {
 ```
 
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
-`contains` for an array element, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for ASCII),
-`isTrue()`, `isFalse()`, `isNull()`, `isNotNull()`, combined with `and`, `or` and `not`. String `isIn` takes `Long`
-values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)` (property references accept
-`List<Int>` directly). `Float` has no overload,
+`contains` and `overlaps` for an array field, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for
+ASCII), `isTrue()`, `isFalse()`, `isNull()`, `isNotNull()`, combined with `and`, `or` and `not`. String `isIn` takes
+`Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)` (property references
+accept `List<Int>` directly). `Float` has no overload,
 because `toDouble()` is not exact and `0.1f` would not match the stored real `0.1`; write a fraction as a `Double`
 (`"ratio" eq 0.1`). `Short`, `Byte` and other number types are the same. Other values compare as they are stored,
 so an enum as its serial name (`"role" eq "member"`). A `Double` that is `NaN` or infinite is rejected when the
 condition is built.
+
+An array field is tested for one element, for every value of a list, or for any of them. A list takes the value
+types `isIn` takes:
+
+```kotlin
+"tags" contains "kotlin"                    // has the element
+"tags" contains listOf("kotlin", "sqlite")  // has all of them; an empty list matches every document
+"tags" overlaps listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
+```
 
 Without `orderBy`, a collection read has an unspecified order, and equal sort keys have an unspecified order. Add `id`
 as the last sort key when a stable order matters. With `Uuid.generateV7()`, `Users.byId().list<User>()` reads in

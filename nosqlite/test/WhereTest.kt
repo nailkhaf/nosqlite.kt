@@ -169,6 +169,83 @@ internal class WhereTest {
     }
 
     @Test
+    fun `contains with several values looks for every one of them`() {
+        val fragment = where { "tags" contains listOf("kotlin", "sql") }.render()
+
+        assertEquals(
+            "(EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value = ?) AND " +
+                "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value = ?))",
+            fragment.sql,
+        )
+        assertEquals(listOf(SqlValue.Text("kotlin"), SqlValue.Text("sql")), fragment.params)
+    }
+
+    @Test
+    fun `contains with one value in a list is the single-element condition`() {
+        assertEquals(
+            where { "tags" contains "kotlin" }.toString(),
+            where { "tags" contains listOf("kotlin") }.toString(),
+        )
+    }
+
+    @Test
+    fun `contains of nothing matches everything`() {
+        assertEquals("1 = 1", where { "tags" contains emptyList<String>() }.render().sql)
+        assertEquals("1 = 1", where { "counts" contains emptyList<Long>() }.render().sql)
+        assertEquals("1 = 1", where { "scores" contains emptyList<Double>() }.render().sql)
+        assertEquals("1 = 1", where { "flags" contains emptyList<Boolean>() }.render().sql)
+        assertEquals("1 = 1", where { "refs" contains emptyList<Uuid>() }.render().sql)
+    }
+
+    @Test
+    fun `overlaps looks for any of its values with one parameter`() {
+        val fragment = where { "tags" overlaps listOf("kotlin", "sql") }.render()
+
+        assertEquals(
+            "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value IN (SELECT value FROM json_each(?)))",
+            fragment.sql,
+        )
+        assertEquals(listOf(SqlValue.Text("""["kotlin","sql"]""")), fragment.params)
+    }
+
+    @Test
+    fun `overlaps spells out its values inline`() {
+        assertEquals(
+            "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value IN ('kotlin', 'o''brien'))",
+            where { "tags" overlaps listOf("kotlin", "o'brien") }.toString(),
+        )
+    }
+
+    @Test
+    fun `overlaps of nothing matches nothing`() {
+        assertEquals("0 = 1", where { "tags" overlaps emptyList<String>() }.render().sql)
+        assertEquals("0 = 1", where { "counts" overlaps emptyList<Long>() }.render().sql)
+        assertEquals("0 = 1", where { "scores" overlaps emptyList<Double>() }.render().sql)
+        assertEquals("0 = 1", where { "flags" overlaps emptyList<Boolean>() }.render().sql)
+        assertEquals("0 = 1", where { "refs" overlaps emptyList<Uuid>() }.render().sql)
+    }
+
+    @Test
+    fun `array conditions encode their values like the single-element contains`() {
+        fun params(block: WhereScope.() -> Where) = where(block).render().params
+        val ada = uuid("ada")
+
+        assertEquals(listOf(SqlValue.Integer(1), SqlValue.Integer(2)), params { "counts" contains listOf(1, 2) })
+        assertEquals(listOf(SqlValue.Real(0.1), SqlValue.Real(2.5)), params { "scores" contains listOf(0.1, 2.5) })
+        assertEquals(listOf(SqlValue.Integer(1), SqlValue.Integer(0)), params { "flags" contains listOf(true, false) })
+        assertEquals(
+            listOf(SqlValue.Text(ada.toString()), SqlValue.Text(uuid("bob").toString())),
+            params { "refs" contains listOf(ada, uuid("bob")) },
+        )
+        assertEquals(listOf(SqlValue.Text("[1,2]")), params { "counts" overlaps listOf(1, 2) })
+        assertEquals(listOf(SqlValue.Text("[0.1,2.5]")), params { "scores" overlaps listOf(0.1, 2.5) })
+        assertEquals(listOf(SqlValue.Text("[1,0]")), params { "flags" overlaps listOf(true, false) })
+        assertEquals(listOf(SqlValue.Text("""["$ada"]""")), params { "refs" overlaps listOf(ada) })
+        assertFailsWith<IllegalArgumentException> { where { "scores" contains listOf(Double.NaN) } }
+        assertFailsWith<IllegalArgumentException> { where { "scores" overlaps listOf(Double.NaN) } }
+    }
+
+    @Test
     fun `inline rendering spells values out as literals`() {
         val condition = where { not("active".isTrue() or ("nickname" eq "o'neil")) }
 
@@ -206,6 +283,17 @@ internal class WhereTest {
             matching("cid") { ("tags" contains "kotlin") and ("age" gt 18) },
             matching("ann", "cid") { ("age" lt 18) or ("name.last" eq "Jones") },
             matching("bob") { not("tags" contains "kotlin") },
+            matching("ann") { "tags" contains listOf("kotlin", "sql") },
+            matching("ann", "cid") { "tags" contains listOf("kotlin") },
+            matching { "tags" contains listOf("kotlin", "rust") },
+            matching("ann", "bob", "cid") { "tags" contains emptyList<String>() },
+            matching("ann", "cid") { "tags" overlaps listOf("sql", "kotlin") },
+            matching("ann") { "tags" overlaps listOf("sql", "rust") },
+            matching { "tags" overlaps listOf("rust") },
+            matching { "tags" overlaps emptyList<String>() },
+            matching("bob") { not("tags" overlaps listOf("kotlin", "sql")) },
+            matching { "missing" overlaps listOf("kotlin") },
+            matching("cid") { ("tags" contains listOf("kotlin")) and not("tags" overlaps listOf("sql")) },
             matching("ann", "bob") { "email" isIn listOf("ann@example.com", "bob@example.com") },
             matching("cid") { "name.last" eq "Jones" },
             matching("ann", "bob", "cid") { "email" like "%@EXAMPLE.com" },
