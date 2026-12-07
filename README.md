@@ -84,7 +84,10 @@ db.read {
     val raw: JsonObject? = Users.byId(adaId).get<JsonObject>()
     val lovelaces: List<User> = Users.byName("Lovelace").list<User>()
     val adults: List<User> = Users.list<User> {
-        where { ("age" gte 18) and ("tags" contains "kotlin") }
+        where {
+            "age" gte 18
+            "tags" contains "kotlin"
+        }
         orderBy {
             "age".desc
             "name.last".asc
@@ -219,7 +222,10 @@ Inside `db.read { }` or a write: `list<T> { }`, `count { condition }`, `exists {
 
 ```kotlin
 Users.list<User> {
-    where { ("age" gte 18) and not("name.last" eq "Smith") }
+    where {
+        "age" gte 18
+        not("name.last" eq "Smith")
+    }
     orderBy {
         "age".desc
         "name.last".asc
@@ -229,9 +235,27 @@ Users.list<User> {
 }
 ```
 
+Every condition written in a block applies: they are joined by `and`, in the order written, so a condition can sit
+under an `if`. `or { }` and `and { }` group the conditions written in them, and infix `and`, `or` and `not(...)`
+combine two conditions in place:
+
+```kotlin
+where {
+    "age" gte 18
+    if (onlyActive) "active" eq true
+    or { "role" eq "admin"; "role" eq "owner" }
+    ("score" lt 1.0) or ("score" gt 9.0)
+}
+// age >= 18 AND [active = 1] AND (role = 'admin' OR role = 'owner') AND (score < 1.0 OR score > 9.0)
+```
+
+A `where`, `count` or `exists` block that writes no condition matches every document. In `update`, `delete` and a
+partial index it is an error, so a block whose `if`s are all false never updates or deletes everything. A condition
+kept in a `val` and used nowhere still applies.
+
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains` and `overlaps` for an array field, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for
-ASCII), `isTrue()`, `isFalse()`, `isNull()`, `isNotNull()`, combined with `and`, `or` and `not`. String `isIn` takes
+ASCII), `isTrue()`, `isFalse()`, `isNull()`, `isNotNull()`. String `isIn` takes
 `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)`. A `Boolean` compares
 as 1 and 0 and a `Uuid` as `Uuid.toString()`. Null is `isNull()` or `isNotNull()`; the other operators take a
 non-null value. `Float` has no overload,

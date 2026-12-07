@@ -95,12 +95,12 @@ internal fun Lookup.Many.withCondition(query: Query): Query = query.copy(
 /** How many documents are found; with [condition], how many of them match it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.count(condition: Condition? = null): Long =
-    collection.count(combine(this.condition, condition?.let(::where)))
+    collection.count(combine(this.condition, condition?.let(::whereOrNull)))
 
 /** Whether any document is found; with [condition], whether any of them matches it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
-    collection.exists(combine(this.condition, condition?.let(::where)))
+    collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
 /**
  * Runs [action] on every document found that [query] selects, as [Collection.forEach] does: one row at a time from

@@ -225,6 +225,21 @@ internal class QueryTest {
     }
 
     @Test
+    fun `a where block that writes no condition selects everything`() = runTest {
+        val db = database()
+        val minAge: Int? = null
+
+        db.read {
+            assertEquals(4, Users.list<User> { where { if (minAge != null) "age" gte minAge } }.size)
+            assertEquals(4, Users.count { })
+            assertTrue(Users.exists { })
+            assertEquals(2, Users.byAge(36).count { })
+        }
+        assertEquals(null, query { where { } }.condition)
+        assertFailsWith<IllegalStateException> { query { where { }; where { "age" gt 1 } } }
+    }
+
+    @Test
     fun `count counts matching documents`() = runTest {
         val db = database()
 

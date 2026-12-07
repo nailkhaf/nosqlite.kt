@@ -95,7 +95,7 @@ internal suspend fun <T> Collection.list(serializer: KSerializer<T>, query: Quer
 
 /** How many documents match [condition], or all of them without one. */
 context(_: ReadScope)
-public suspend fun Collection.count(condition: Condition? = null): Long = count(condition?.let(::where))
+public suspend fun Collection.count(condition: Condition? = null): Long = count(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
 internal suspend fun Collection.count(condition: Where?): Long =
@@ -103,7 +103,7 @@ internal suspend fun Collection.count(condition: Where?): Long =
 
 /** Whether any document matches [condition], or whether the collection has any without one. */
 context(_: ReadScope)
-public suspend fun Collection.exists(condition: Condition? = null): Boolean = exists(condition?.let(::where))
+public suspend fun Collection.exists(condition: Condition? = null): Boolean = exists(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
 internal suspend fun Collection.exists(condition: Where?): Boolean =
@@ -112,7 +112,8 @@ internal suspend fun Collection.exists(condition: Where?): Boolean =
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields
  * replace theirs, a `null` removes one, and the rest are kept. Without it, [value] replaces each document whole and
- * must carry its id. Returns how many were updated.
+ * must carry its id. Returns how many were updated. A [condition] block that writes no condition is an error, so it
+ * never updates every document.
  */
 context(_: WriteScope)
 public suspend inline fun <reified T> Collection.update(
@@ -173,7 +174,10 @@ public suspend fun upsert(collection: String, document: JsonObject, merge: Boole
     changed(collection)
 }
 
-/** Deletes every document matching [condition]; the result is how many were deleted. */
+/**
+ * Deletes every document matching [condition]; the result is how many were deleted. A [condition] block that writes
+ * no condition is an error, so it never deletes every document.
+ */
 context(_: WriteScope)
 public suspend fun Collection.delete(condition: Condition): Int = delete(where(condition))
 

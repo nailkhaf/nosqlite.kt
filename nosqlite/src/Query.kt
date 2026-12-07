@@ -27,15 +27,17 @@ internal data class Query(val condition: Where?, val orderBy: List<Order>, val l
  */
 @QueryDsl
 public class QueryScope internal constructor() {
+    private var hasWhere = false
     private var condition: Where? = null
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
     private var offset: Int? = null
 
-    /** Which documents match [condition]. */
+    /** Which documents match every condition written in [condition]; a block that writes none matches all. */
     public fun where(condition: Condition) {
-        check(this.condition == null) { "where is already set" }
-        this.condition = WhereScope().condition()
+        check(!hasWhere) { "where is already set" }
+        hasWhere = true
+        this.condition = whereOrNull(condition)
     }
 
     /** Sort keys in order, each a field followed by `.asc` or `.desc`. */

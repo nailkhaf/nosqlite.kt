@@ -97,6 +97,23 @@ internal class WriteTest {
     }
 
     @Test
+    fun `update and delete refuse a block that writes no condition`() = runTest {
+        val db = seeded()
+        val onlyMinors = false
+
+        val errors = listOf(
+            assertFailsWith<IllegalArgumentException> { db.write { Users.delete { } } },
+            assertFailsWith<IllegalArgumentException> { db.write { Users.delete { if (onlyMinors) "age" lt 18 } } },
+            assertFailsWith<IllegalArgumentException> {
+                db.write { Users.update(buildJsonObject { put("age", 1) }) { } }
+            },
+        )
+
+        assertEquals(List(3) { "This block needs at least one condition" }, errors.map { it.message })
+        assertEquals(listOf(ann, bob, cid), db.users())
+    }
+
+    @Test
     fun `update merges fields and removes nulls`() = runTest {
         val db = NoSqlite { +Raw }
         db.write {
