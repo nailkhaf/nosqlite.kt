@@ -72,7 +72,7 @@ internal object Queries {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
             .takeIf { it.isNotEmpty() }
-            ?.joinToString(", ", prefix = " ORDER BY ") { "${it.path.sql} ${if (it.descending) "DESC" else "ASC"}" }
+            ?.joinToString(", ", prefix = " ORDER BY ") { it.sql }
             .orEmpty()
         val page = Fragment(
             "$order LIMIT ? OFFSET ?;",

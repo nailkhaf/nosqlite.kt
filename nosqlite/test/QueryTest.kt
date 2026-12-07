@@ -56,6 +56,47 @@ internal class QueryTest {
     }
 
     @Test
+    fun `nullsFirst moves null and missing values to either end`() = runTest {
+        val db = database()
+
+        db.read {
+            assertEquals(
+                listOf(36, 36, 41, null),
+                Users.list<User> { orderBy { "age".asc(nullsFirst = false) } }.map { it.age },
+            )
+            assertEquals(
+                listOf(null, 41, 36, 36),
+                Users.list<User> { orderBy { "age".desc(nullsFirst = true) } }.map { it.age },
+            )
+            assertEquals(
+                listOf(null, 36, 36, 41),
+                Users.list<User> { orderBy { "age".asc(nullsFirst = true) } }.map { it.age },
+            )
+            assertEquals(
+                listOf(41, 36, 36, null),
+                Users.list<User> { orderBy { "age".desc(nullsFirst = false) } }.map { it.age },
+            )
+        }
+    }
+
+    @Test
+    fun `only a placement that is not the default renders`() {
+        fun sorted(keys: OrderScope.() -> Unit): String = Queries.selectSql(Users.name, query { orderBy(keys) }).sql
+            .substringAfter("ORDER BY ").substringBefore(" LIMIT")
+
+        assertEquals("data ->> '$.age' ASC", sorted { "age".asc })
+        assertEquals("data ->> '$.age' ASC", sorted { "age".asc(nullsFirst = true) })
+        assertEquals("data ->> '$.age' ASC NULLS LAST", sorted { "age".asc(nullsFirst = false) })
+        assertEquals("data ->> '$.age' DESC", sorted { "age".desc })
+        assertEquals("data ->> '$.age' DESC", sorted { "age".desc(nullsFirst = false) })
+        assertEquals("data ->> '$.age' DESC NULLS FIRST", sorted { "age".desc(nullsFirst = true) })
+        assertEquals(
+            "[age asc nulls last, id desc nulls first]",
+            query { orderBy { "age".asc(nullsFirst = false); "id".desc(nullsFirst = true) } }.orderBy.toString(),
+        )
+    }
+
+    @Test
     fun `a unique last key orders equal sort keys`() = runTest {
         val db = database()
 
@@ -125,6 +166,20 @@ internal class QueryTest {
 
         assertTrue(Users.byAge.name in plan, plan)
         assertFalse("TEMP B-TREE" in plan, plan)
+    }
+
+    @Test
+    fun `a sort that moves nulls still reads the index in order`() = runTest {
+        val db = database()
+
+        val sorts = listOf<OrderScope.() -> Unit>({ "age".asc(nullsFirst = false) }, { "age".desc(nullsFirst = true) })
+        for (keys in sorts) {
+            val sql = Queries.selectSql(Users.name, query { orderBy(keys) }).sql
+            val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
+
+            assertTrue(Users.byAge.name in plan, plan)
+            assertFalse("TEMP B-TREE" in plan, plan)
+        }
     }
 
     @Test

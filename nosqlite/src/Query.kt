@@ -1,8 +1,17 @@
 package io.github.nailkhaf.nosqlite
 
 /** A sort key: a field and its direction. */
-internal class Order(val path: Path, val descending: Boolean) {
-    override fun toString(): String = "$path ${if (descending) "desc" else "asc"}"
+/** A sort key. [nullsFirst] defaults to SQLite's own placement: first ascending, last descending. */
+internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Boolean = !descending) {
+    /** Whether [nullsFirst] differs from SQLite's own placement, so the SQL must spell it out. */
+    val placesNulls: Boolean get() = nullsFirst == descending
+
+    val sql: String
+        get() = "${path.sql} ${if (descending) "DESC" else "ASC"}" +
+            if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
+
+    override fun toString(): String = "$path ${if (descending) "desc" else "asc"}" +
+        if (placesNulls) " nulls ${if (nullsFirst) "first" else "last"}" else ""
 }
 
 /** The parts of a query, set in [QueryScope]: `{ where { "age" gte 18 } }`. */
@@ -63,7 +72,7 @@ public class QueryScope internal constructor() {
     internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0)
 }
 
-/** Collects sort keys: `"age".desc` sorts by age, largest first. */
+/** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
 @QueryDsl
 public class OrderScope internal constructor() {
     internal val keys: List<Order>
@@ -72,8 +81,14 @@ public class OrderScope internal constructor() {
     /** Smallest first; null and missing values come first. */
     public val String.asc: Unit get() = add(Order(Path(this), descending = false))
 
+    /** Smallest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun String.asc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = false, nullsFirst))
+
     /** Largest first; null and missing values come last. */
     public val String.desc: Unit get() = add(Order(Path(this), descending = true))
+
+    /** Largest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun String.desc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = true, nullsFirst))
 
     private fun add(order: Order) {
         keys += order
