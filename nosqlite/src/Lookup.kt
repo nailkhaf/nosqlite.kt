@@ -113,22 +113,22 @@ public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
     collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
 /**
- * Runs [action] on every document found that [query] selects, as [Collection.forEach] does: one row at a time from
- * an open cursor, in the current transaction.
+ * Runs [block] with a [Sequence] of the documents found that [query] selects, as [Collection.useSequence] does: one
+ * row at a time from an open cursor, walked once, inside [block] only.
  */
 context(_: ReadScope)
-public suspend inline fun <reified T> Lookup.Many.forEach(
+public suspend inline fun <reified T> Lookup.Many.useSequence(
     noinline query: QueryBlock = {},
-    noinline action: suspend (T) -> Unit,
-): Unit = forEach(serializer(), query, action)
+    noinline block: suspend (Sequence<T>) -> Unit,
+): Unit = useSequence(serializer(), query, block)
 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
-public suspend fun <T> Lookup.Many.forEach(
+public suspend fun <T> Lookup.Many.useSequence(
     serializer: KSerializer<T>,
     query: QueryBlock = {},
-    action: suspend (T) -> Unit,
-): Unit = collection.forEach(serializer, withCondition(query(query)), action)
+    block: suspend (Sequence<T>) -> Unit,
+): Unit = collection.useSequence(serializer, withCondition(query(query)), block)
 
 /** Updates the documents found with [value], as `update` does; the result is how many were updated. */
 context(_: WriteScope)

@@ -17,7 +17,7 @@ is addressed by its `id`.
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
 - Queries with filters, array `contains` and `overlaps`, field selection, ordering, `limit` and `offset`; lookups by
   index and by id
-- Streaming with an open cursor (`forEach`)
+- Streaming with an open cursor (`useSequence`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
 
@@ -97,7 +97,7 @@ db.read {
     }
     val count: Long = Users.count { "age" gte 18 }
     val hasAdults: Boolean = Users.exists { "age" gte 18 }
-    Users.forEach<User> { user -> println(user) }
+    Users.useSequence<User> { users -> users.forEach(::println) }
 }
 
 with(db) {
@@ -147,7 +147,7 @@ declared. Calling an index looks documents up by its leading fields (`Uuid` valu
 missing field), or with no values (`Tasks.byDone()`, `Users.byId()`) matches every indexed document. Reads without
 `orderBy` follow the index's remaining keys (or their reverse with `reversed = true`) without a temp B-tree. It finds
 any number: `list<T> { }`, `count { condition }`, `exists { condition }`, `update(value)` and `delete()` return the
-documents, how many there were, or whether any matched, and `forEach<T> { action }` and `observe<T> { }` stream or
+documents, how many there were, or whether any matched, and `useSequence<T> { }` and `observe<T> { }` stream or
 observe them, as on a collection.
 
 ### Ids
@@ -220,7 +220,7 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 ### Reads and queries
 
 Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
-and `forEach<T>(query) { action }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
+and `useSequence<T>(query) { }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
 block takes `where`, `orderBy` and `offset` but not `limit`. The query builder sets each part at most once:
 
 ```kotlin
@@ -283,7 +283,7 @@ types `isIn` takes:
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
 still reads the stored document. A selected field a document doesn't have is left out, so the class default applies;
 a stored `null` stays `null`.
-`select` works in every read that takes a query: `list`, `firstOrNull`, `forEach` and `observe`.
+`select` works in every read that takes a query: `list`, `firstOrNull`, `useSequence` and `observe`.
 
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An
@@ -299,8 +299,18 @@ For large lists, prefer keyset pagination over `offset`:
 `Users.byName("Lovelace").list<User> { where { "name.first" gt "Ada" } }` seeks both columns of a
 composite index.
 
-`forEach` reads one row at a time from an open cursor, so a large result never sits in memory, and its action can
-run other queries in that same transaction, one at a time.
+`useSequence` hands its block a `Sequence` that reads one row at a time from an open cursor, so a large result never
+sits in memory, and the block can run other queries in that same transaction between rows. Sequence operators work
+as usual: `chunked(100)` batches, and `take(10)` or a `break` stops reading the rest. The sequence can be walked
+once, and only inside the block:
+
+```kotlin
+db.read {
+    Users.useSequence<User>({ where { "age" gte 18 } }) { adults ->
+        for (batch in adults.chunked(100)) upload(batch) // your own function, called with 100 users at a time
+    }
+}
+```
 
 ### Observing
 

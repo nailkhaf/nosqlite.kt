@@ -140,12 +140,12 @@ internal class LookupTest {
     }
 
     @Test
-    fun `forEach of a lookup streams the documents found`() = runTest {
+    fun `useSequence of a lookup streams the documents found`() = runTest {
         val db = database()
         val seen = mutableListOf<User>()
 
         db.read {
-            Users.byAge(36).forEach<User>({ orderBy { "name.first".asc } }) { seen += it }
+            Users.byAge(36).useSequence<User>({ orderBy { "name.first".asc } }) { seen += it }
         }
 
         assertEquals(listOf(ada, byron, grace), seen)
