@@ -59,7 +59,7 @@ internal class StreamingTest {
         val db = database()
 
         for ((i, order) in orders.withIndex()) {
-            val query: QueryScope.() -> Unit = { order(); where { "age".isNotNull() } }
+            val query: QueryScope.() -> Unit = { order(); where { "age" neq null } }
             val visited = mutableListOf<User>()
             db.read { Users.forEach<User>(query) { visited += it } }
 

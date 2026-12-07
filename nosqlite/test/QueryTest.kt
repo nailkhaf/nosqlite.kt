@@ -96,7 +96,7 @@ internal class QueryTest {
             assertEquals(
                 listOf(ada),
                 Users.list<User> {
-                    where { "age".isNotNull() }
+                    where { "age" neq null }
                     orderBy { "age".desc; "id".asc }
                     limit(1)
                     offset(1)

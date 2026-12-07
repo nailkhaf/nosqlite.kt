@@ -27,7 +27,7 @@ internal class LookupTest {
     )
 
     object Users : Collection("users") {
-        val byNickname = index("nickname", where = { "active".isTrue() })
+        val byNickname = index("nickname", where = { "active" eq true })
         val byAge = index("age")
         val byActive = index("active")
         val byName = index("name.last", "name.first")
@@ -47,7 +47,7 @@ internal class LookupTest {
 
     /** Partial nickname index alone, so EXPLAIN is not pulled to a competing `active` index. */
     object Nicknames : Collection("nicknames") {
-        val byNickname = index("nickname", where = { "active".isTrue() })
+        val byNickname = index("nickname", where = { "active" eq true })
     }
 
     private val ada = User(uuid("ada"), "ada@x.com", Name("Lovelace", "Ada"), 36, nickname = "countess")
@@ -130,10 +130,10 @@ internal class LookupTest {
         val db = database()
 
         db.read {
-            assertEquals(2, Users.byAge(36).count { "active".isTrue() })
+            assertEquals(2, Users.byAge(36).count { "active" eq true })
             assertEquals(1, Users.byAge(36).count { "name.last" eq "Hopper" })
             assertEquals(0, Users.byNickname("amazing").count { "age" eq 36 })
-            assertTrue(Users.byAge(36).exists { "active".isTrue() })
+            assertTrue(Users.byAge(36).exists { "active" eq true })
             assertFalse(Users.byAge(36).exists { "name.last" eq "Turing" })
             assertFalse(Users.byNickname("amazing").exists { "age" eq 36 })
         }
