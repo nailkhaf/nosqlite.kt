@@ -13,7 +13,7 @@ public sealed class Where {
     internal class IsNull(val path: Path) : Where()
     internal class IsNotNull(val path: Path) : Where()
     internal class Contains(val path: Path, val values: List<SqlValue>) : Where()
-    internal class Overlaps(val path: Path, val values: List<SqlValue>) : Where()
+    internal class ContainsAny(val path: Path, val values: List<SqlValue>) : Where()
     internal class And(val left: Where, val right: Where) : Where()
     internal class Or(val left: Where, val right: Where) : Where()
     internal class Not(val condition: Where) : Where()
@@ -35,7 +35,8 @@ public annotation class QueryDsl
  * ```
  * ("age" gte 18) and ("name.last" eq "Lovelace") and ("role" eq "member") and ("tags" contains "kotlin")
  * ```
- * An array field is tested with `contains` (one element, or every element of a list) and `overlaps` (any of a list).
+ * An array field is tested with `contains` (one element), `containsAll` (every one of a list) and `containsAny`
+ * (any of a list).
  */
 @QueryDsl
 public class WhereScope internal constructor() {
@@ -180,53 +181,53 @@ public class WhereScope internal constructor() {
 
     /** The array field has every one of [values]; none matches everything. */
     @JvmName("containsAllText")
-    public infix fun String.contains(values: Iterable<String>): Where =
+    public infix fun String.containsAll(values: Iterable<String>): Where =
         Where.Contains(Path(this), values.map(SqlValue::Text))
 
     /** The array field has every one of [values]; none matches everything. A `List<Int>` needs `map(Int::toLong)`. */
     @JvmName("containsAllLong")
-    public infix fun String.contains(values: Iterable<Long>): Where =
+    public infix fun String.containsAll(values: Iterable<Long>): Where =
         Where.Contains(Path(this), values.map { it.sqlInteger })
 
     /** The array field has every one of [values]; none matches everything. */
     @JvmName("containsAllDouble")
-    public infix fun String.contains(values: Iterable<Double>): Where =
+    public infix fun String.containsAll(values: Iterable<Double>): Where =
         Where.Contains(Path(this), values.map { it.sqlReal })
 
     /** The array field has every one of [values], comparing booleans as 1 and 0; none matches everything. */
     @JvmName("containsAllBoolean")
-    public infix fun String.contains(values: Iterable<Boolean>): Where =
+    public infix fun String.containsAll(values: Iterable<Boolean>): Where =
         Where.Contains(Path(this), values.map { it.sqlInteger })
 
     /** The array field has every one of [values], compared as [Uuid.toString]; none matches everything. */
     @JvmName("containsAllUuid")
-    public infix fun String.contains(values: Iterable<Uuid>): Where =
+    public infix fun String.containsAll(values: Iterable<Uuid>): Where =
         Where.Contains(Path(this), values.map { it.sqlText })
 
     /** The array field has at least one of [values]; none matches nothing. */
-    @JvmName("overlapsText")
-    public infix fun String.overlaps(values: Iterable<String>): Where =
-        Where.Overlaps(Path(this), values.map(SqlValue::Text))
+    @JvmName("containsAnyText")
+    public infix fun String.containsAny(values: Iterable<String>): Where =
+        Where.ContainsAny(Path(this), values.map(SqlValue::Text))
 
     /** The array field has at least one of [values]; none matches nothing. A `List<Int>` needs `map(Int::toLong)`. */
-    @JvmName("overlapsLong")
-    public infix fun String.overlaps(values: Iterable<Long>): Where =
-        Where.Overlaps(Path(this), values.map { it.sqlInteger })
+    @JvmName("containsAnyLong")
+    public infix fun String.containsAny(values: Iterable<Long>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
 
     /** The array field has at least one of [values]; none matches nothing. */
-    @JvmName("overlapsDouble")
-    public infix fun String.overlaps(values: Iterable<Double>): Where =
-        Where.Overlaps(Path(this), values.map { it.sqlReal })
+    @JvmName("containsAnyDouble")
+    public infix fun String.containsAny(values: Iterable<Double>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlReal })
 
     /** The array field has at least one of [values], comparing booleans as 1 and 0; none matches nothing. */
-    @JvmName("overlapsBoolean")
-    public infix fun String.overlaps(values: Iterable<Boolean>): Where =
-        Where.Overlaps(Path(this), values.map { it.sqlInteger })
+    @JvmName("containsAnyBoolean")
+    public infix fun String.containsAny(values: Iterable<Boolean>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
 
     /** The array field has at least one of [values], compared as [Uuid.toString]; none matches nothing. */
-    @JvmName("overlapsUuid")
-    public infix fun String.overlaps(values: Iterable<Uuid>): Where =
-        Where.Overlaps(Path(this), values.map { it.sqlText })
+    @JvmName("containsAnyUuid")
+    public infix fun String.containsAny(values: Iterable<Uuid>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlText })
 
     /** The text field matches [pattern]: `%` is any run of characters, `_` any one; ASCII letters ignore case. */
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
@@ -319,7 +320,7 @@ internal fun Where.render(inline: Boolean = false): Fragment {
             }
         }
 
-        is Where.Overlaps -> {
+        is Where.ContainsAny -> {
             val element = "EXISTS (SELECT 1 FROM json_each(data, '${path.jsonPath}') WHERE value IN ("
             when {
                 values.isEmpty() -> Fragment("0 = 1")
