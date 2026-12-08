@@ -15,7 +15,7 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array `contains` and `overlaps`, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array conditions, ordering, `limit` and `offset`; lookups by index and by id
 - Streaming with an open cursor (`forEach`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -256,9 +256,9 @@ partial index it is an error, so a block whose `if`s are all false never updates
 kept in a `val` and used nowhere still applies.
 
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
-`contains` and `overlaps` for an array field, `like` for a pattern (`"title" like "%milk%"`, case-insensitive for
-ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs
-`map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`.
+`contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern (`"title" like "%milk%"`,
+case-insensitive for ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>`
+needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`.
 
 `"deletedAt" eq null` finds a field that is null or missing and `"deletedAt" neq null` one that is present. `eq` and
 `neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
@@ -273,9 +273,9 @@ An array field is tested for one element, for every value of a list, or for any 
 types `isIn` takes:
 
 ```kotlin
-"tags" contains "kotlin"                    // has the element
-"tags" contains listOf("kotlin", "sqlite")  // has all of them; an empty list matches every document
-"tags" overlaps listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
+"tags" contains "kotlin"                       // has the element
+"tags" containsAll listOf("kotlin", "sqlite")  // has all of them; an empty list matches every document
+"tags" containsAny listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
 ```
 
 Without `orderBy`, a collection read has an unspecified order, and equal sort keys have an unspecified order. Add `id`
@@ -303,8 +303,8 @@ the last one isn't emitted. Changes are tracked per collection.
 Each row has an `id`, the document before the change, and the document after it. `id` is the row's primary key: 16
 random bytes, read as a `Uuid`, assigned when the change is recorded and never changed, so a retried upload writes the
 same remote document.
-An insert has no before. A delete has no after. An update has both. `documentId` is the `id` of after, or of before when after is null, as a
-`Uuid`. An update that does not change the stored document records nothing.
+An insert has no before. A delete has no after. An update has both. `documentId` is the `id` of after, or of before when
+after is null, as a `Uuid`. An update that does not change the stored document records nothing.
 
 ```kotlin
 object Contacts : Collection("contacts", tracked = true)
