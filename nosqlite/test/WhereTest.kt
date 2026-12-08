@@ -1,6 +1,7 @@
 package io.github.nailkhaf.nosqlite
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -329,6 +330,58 @@ internal class WhereTest {
         assertEquals(listOf("ann"), ids)
     }
 
+    @Test
+    fun `each SQL scalar matches the value it is stored as`() = runTest {
+        val db = NoSqlite { +Measures }
+        val tenth = measure(label = "a", score = 0.1, on = true, note = "kept", counts = listOf(2, 3))
+        val other = measure(label = "b", count = 9, serial = 1, score = 2.5, on = false)
+        db.write {
+            Measures.insert(tenth)
+            Measures.insert(other)
+        }
+
+        val found = db.read {
+            Measures.list<Measure> {
+                where {
+                    ("id" eq tenth.id) and
+                        ("id" neq other.id) and
+                        ("id" lt other.id) and
+                        ("id" isIn listOf(tenth.id, other.id)) and
+                        ("refs" contains tenth.id) and
+                        ("label" eq "a") and
+                        ("label" neq "b") and
+                        ("count" gte 2) and
+                        ("count" gt 1) and
+                        ("count" lte 2) and
+                        ("count" lt 3) and
+                        ("serial" eq Long.MAX_VALUE) and
+                        ("score" eq 0.1) and
+                        ("score" gt 0.0) and
+                        ("on" eq true) and
+                        "on".isTrue() and
+                        ("note" eq "kept") and
+                        ("counts" contains 2) and
+                        ("serials" contains Long.MAX_VALUE) and
+                        ("scores" contains 0.1) and
+                        ("flags" contains true) and
+                        ("labels" contains "a") and
+                        ("count" isIn listOf(2, 4)) and
+                        ("serial" isIn listOf(Long.MAX_VALUE)) and
+                        ("score" isIn listOf(0.1, 0.2)) and
+                        ("on" isIn listOf(true)) and
+                        ("label" isIn listOf("a", "z")) and
+                        ("label" like "a%")
+                }
+            }
+        }
+        val missing = db.read { Measures.list<Measure> { where { "note".isNull() and "on".isFalse() } } }
+        val nan = assertFailsWith<IllegalArgumentException> { where { "score" eq Double.NaN } }
+
+        assertEquals(listOf(tenth), found)
+        assertEquals(listOf(other), missing)
+        assertEquals("Unsupported number: NaN, SQLite has no NaN or infinity", nan.message)
+    }
+
     private fun matching(vararg ids: String, block: WhereScope.() -> Where) = where(block) to ids.toList()
 
     private suspend fun NoSqlite.idsWhere(condition: Where): List<String> {
@@ -344,3 +397,37 @@ internal class WhereTest {
         }
     }
 }
+
+@Serializable
+internal data class Measure(
+    val id: Uuid,
+    val label: String,
+    val count: Int,
+    val serial: Long,
+    val score: Double,
+    val on: Boolean,
+    val note: String? = null,
+    val counts: List<Int> = emptyList(),
+    val serials: List<Long> = emptyList(),
+    val scores: List<Double> = emptyList(),
+    val flags: List<Boolean> = emptyList(),
+    val labels: List<String> = emptyList(),
+    val refs: List<Uuid> = emptyList(),
+)
+
+internal object Measures : Collection("measures")
+
+private fun measure(
+    label: String,
+    count: Int = 2,
+    serial: Long = Long.MAX_VALUE,
+    score: Double = 0.1,
+    on: Boolean = true,
+    note: String? = null,
+    counts: List<Int> = listOf(2),
+    serials: List<Long> = listOf(serial),
+    scores: List<Double> = listOf(score),
+    flags: List<Boolean> = listOf(on),
+    labels: List<String> = listOf(label),
+    refs: List<Uuid> = listOf(uuid(label)),
+): Measure = Measure(uuid(label), label, count, serial, score, on, note, counts, serials, scores, flags, labels, refs)

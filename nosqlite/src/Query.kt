@@ -61,7 +61,7 @@ public class QueryScope internal constructor() {
     internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0)
 }
 
-/** Collects sort keys: `"age".desc` or `User::age.desc` sorts by age, largest first. */
+/** Collects sort keys: `"age".desc` sorts by age, largest first. */
 @QueryDsl
 public class OrderScope internal constructor() {
     internal val keys: List<Order>
@@ -73,7 +73,7 @@ public class OrderScope internal constructor() {
     /** Largest first; null and missing values come last. */
     public val String.desc: Unit get() = add(Order(Path(this), descending = true))
 
-    internal fun add(order: Order) {
+    private fun add(order: Order) {
         keys += order
     }
 }

@@ -5,7 +5,6 @@ import androidx.sqlite.SQLiteStatement
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
-import kotlin.reflect.KProperty1
 import kotlin.uuid.Uuid
 
 /**
@@ -16,7 +15,7 @@ import kotlin.uuid.Uuid
  * object Notes : Collection("notes")
  *
  * object Users : Collection("users") {
- *     val byAge = index(User::age)
+ *     val byAge = index("age")
  *     val byName = index("name.last", "name.first")
  * }
  *
@@ -42,16 +41,8 @@ public abstract class Collection(public val name: String, public val tracked: Bo
         Index.Many(this, (listOf(first) + rest).map { Order(Path(it), descending = false) }, where?.let(::where)),
     )
 
-    /** An index on property [first] and [rest], named by their property names. */
-    protected fun index(first: Field<*, *>, vararg rest: Field<*, *>, where: Condition? = null): Index.Many =
-        index(first.path, *rest.map { it.path }.toTypedArray(), where = where)
-
-    /** An index on [first] and [rest], named by their property names. */
-    protected fun index(first: KProperty1<*, *>, vararg rest: KProperty1<*, *>, where: Condition? = null): Index.Many =
-        index(first.field, *rest.map { it.field }.toTypedArray(), where = where)
-
     /**
-     * An index on the sort [keys] built in [OrderScope], each with its direction (`Task::done.asc`, `Task::id.desc`);
+     * An index on the sort [keys] built in [OrderScope], each with its direction (`"done".asc`, `"id".desc`);
      * with [where] only matching documents are indexed.
      */
     protected fun index(where: Condition? = null, keys: OrderScope.() -> Unit): Index.Many =

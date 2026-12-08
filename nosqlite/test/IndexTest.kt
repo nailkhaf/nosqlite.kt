@@ -267,10 +267,10 @@ internal class IndexTest {
     @Test
     fun `mixed direction indexes store DESC and preserve ASC index hashes`() = runTest {
         val mixed = object : Collection("users") {
-            val byAgeAsc = index { User::age.asc }
-            val byAgeNewest = index(where = { User::active.isTrue() }) {
-                User::age.asc
-                User::id.desc
+            val byAgeAsc = index { "age".asc }
+            val byAgeNewest = index(where = { "active".isTrue() }) {
+                "age".asc
+                "id".desc
             }
         }
         val db = NoSqlite { +mixed }

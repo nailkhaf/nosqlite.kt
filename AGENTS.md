@@ -10,7 +10,7 @@ user guide, CONTRIBUTING.md covers build, CI and releasing.
 - One STRICT table per collection; documents are JSONB blobs addressed by `id`.
 - Updates default to JSON merge patches for forward compatibility (unknown fields survive); `merge = false`
   stores the value as the whole document.
-- Fields are named by property references (`User::age`, `User::name / Name::last`) or JSON keys (`"age"`, `"name.last"`).
+- Fields are named by their JSON keys (`"age"`, `"name.last"`), never by property references.
 - WAL: one writer and several `query_only` readers; nested savepoints for transactions.
 - Indexes (composite, partial, and every `id`) sync when the database opens. Optional change tracking appends to a queue.
 

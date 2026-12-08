@@ -42,7 +42,7 @@ internal class LookupTest {
     data class Note(val id: Uuid, val ownerId: Uuid, val text: String)
 
     object Notes : Collection("notes") {
-        val byOwner = index(Note::ownerId)
+        val byOwner = index("ownerId")
     }
 
     /** Partial nickname index alone, so EXPLAIN is not pulled to a competing `active` index. */
@@ -213,7 +213,7 @@ internal class LookupTest {
             assertTrue(Users.byId().exists())
             assertEquals(
                 listOf(byron, grace),
-                Users.byId().list<User> { where { User::id gt alan.id } },
+                Users.byId().list<User> { where { "id" gt alan.id } },
             )
         }
 
