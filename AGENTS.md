@@ -63,10 +63,10 @@ allowed). Explicit API mode rejects public declarations without a visibility mod
    the work splits into PRs. Stay inside the approved plan; if it has to change, say so before going further. If you
    cannot wait mid-turn (cloud / async agents), post the plan and stop: do not start the work in the same turn.
 2. You may open PRs. Nothing merges without the maintainer's review. Never merge, approve or post reviews yourself.
-3. Keep PRs small. Update a branch from `main` only when GitHub reports a conflict or the PR is about to merge, and do
-   it by merging `main` in, never by rebasing or force-pushing. Stacked PRs (GitHub stacks) are the exception: they
-   need a linear history, so after a lower PR changes, the stack is updated with GitHub's **Rebase stack** (a
-   server-side rebase that signs its commits), not by merging the lower branch into the upper ones.
+3. Keep PRs small. Update a branch from its base only when GitHub reports a conflict, the base changed under a stack,
+   or the PR is about to merge. Rebasing is allowed: rebase onto the base (or press **Rebase stack** on a GitHub stack,
+   which rebases on the server and signs its commits) and push with `--force-with-lease`, only to your own branches.
+   Merging the base in also works for a single PR, but not for a stack, which needs a linear history.
 4. Every commit is signed, merge commits included. Unsigned commits are rejected by branch protection. Prefer the
    environment's configured signing (`commit.gpgsign` / SSH or GPG). If signing is unavailable or fails, stop and ask
    the maintainer — do not push unsigned commits, and do not ask the maintainer to sign your commits for you.
