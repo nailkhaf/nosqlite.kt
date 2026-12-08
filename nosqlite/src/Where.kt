@@ -12,7 +12,8 @@ public sealed class Where {
     internal class In(val path: Path, val values: List<SqlValue>) : Where()
     internal class IsNull(val path: Path) : Where()
     internal class IsNotNull(val path: Path) : Where()
-    internal class Contains(val path: Path, val value: SqlValue) : Where()
+    internal class Contains(val path: Path, val values: List<SqlValue>) : Where()
+    internal class ContainsAny(val path: Path, val values: List<SqlValue>) : Where()
     internal class And(val left: Where, val right: Where) : Where()
     internal class Or(val left: Where, val right: Where) : Where()
     internal class Not(val condition: Where) : Where()
@@ -34,6 +35,8 @@ public annotation class QueryDsl
  * ```
  * ("age" gte 18) and ("name.last" eq "Lovelace") and ("role" eq "member") and ("tags" contains "kotlin")
  * ```
+ * An array field is tested with `contains` (one element), `containsAll` (every one of a list) and `containsAny`
+ * (any of a list).
  */
 @QueryDsl
 public class WhereScope internal constructor() {
@@ -159,22 +162,72 @@ public class WhereScope internal constructor() {
         Where.In(Path(this), values.map { it.sqlText })
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: String): Where = Where.Contains(Path(this), SqlValue.Text(value))
+    public infix fun String.contains(value: String): Where = Where.Contains(Path(this), listOf(SqlValue.Text(value)))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Long): Where = Where.Contains(Path(this), value.sqlInteger)
+    public infix fun String.contains(value: Long): Where = Where.Contains(Path(this), listOf(value.sqlInteger))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Int): Where = Where.Contains(Path(this), value.toLong().sqlInteger)
+    public infix fun String.contains(value: Int): Where = Where.Contains(Path(this), listOf(value.toLong().sqlInteger))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Double): Where = Where.Contains(Path(this), value.sqlReal)
+    public infix fun String.contains(value: Double): Where = Where.Contains(Path(this), listOf(value.sqlReal))
 
     /** The array field has an element equal to [value], comparing booleans as 1 and 0. */
-    public infix fun String.contains(value: Boolean): Where = Where.Contains(Path(this), value.sqlInteger)
+    public infix fun String.contains(value: Boolean): Where = Where.Contains(Path(this), listOf(value.sqlInteger))
 
     /** The array field has an element equal to [value], compared as [Uuid.toString]. */
-    public infix fun String.contains(value: Uuid): Where = Where.Contains(Path(this), value.sqlText)
+    public infix fun String.contains(value: Uuid): Where = Where.Contains(Path(this), listOf(value.sqlText))
+
+    /** The array field has every one of [values]; none matches everything. */
+    @JvmName("containsAllText")
+    public infix fun String.containsAll(values: Iterable<String>): Where =
+        Where.Contains(Path(this), values.map(SqlValue::Text))
+
+    /** The array field has every one of [values]; none matches everything. A `List<Int>` needs `map(Int::toLong)`. */
+    @JvmName("containsAllLong")
+    public infix fun String.containsAll(values: Iterable<Long>): Where =
+        Where.Contains(Path(this), values.map { it.sqlInteger })
+
+    /** The array field has every one of [values]; none matches everything. */
+    @JvmName("containsAllDouble")
+    public infix fun String.containsAll(values: Iterable<Double>): Where =
+        Where.Contains(Path(this), values.map { it.sqlReal })
+
+    /** The array field has every one of [values], comparing booleans as 1 and 0; none matches everything. */
+    @JvmName("containsAllBoolean")
+    public infix fun String.containsAll(values: Iterable<Boolean>): Where =
+        Where.Contains(Path(this), values.map { it.sqlInteger })
+
+    /** The array field has every one of [values], compared as [Uuid.toString]; none matches everything. */
+    @JvmName("containsAllUuid")
+    public infix fun String.containsAll(values: Iterable<Uuid>): Where =
+        Where.Contains(Path(this), values.map { it.sqlText })
+
+    /** The array field has at least one of [values]; none matches nothing. */
+    @JvmName("containsAnyText")
+    public infix fun String.containsAny(values: Iterable<String>): Where =
+        Where.ContainsAny(Path(this), values.map(SqlValue::Text))
+
+    /** The array field has at least one of [values]; none matches nothing. A `List<Int>` needs `map(Int::toLong)`. */
+    @JvmName("containsAnyLong")
+    public infix fun String.containsAny(values: Iterable<Long>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
+
+    /** The array field has at least one of [values]; none matches nothing. */
+    @JvmName("containsAnyDouble")
+    public infix fun String.containsAny(values: Iterable<Double>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlReal })
+
+    /** The array field has at least one of [values], comparing booleans as 1 and 0; none matches nothing. */
+    @JvmName("containsAnyBoolean")
+    public infix fun String.containsAny(values: Iterable<Boolean>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
+
+    /** The array field has at least one of [values], compared as [Uuid.toString]; none matches nothing. */
+    @JvmName("containsAnyUuid")
+    public infix fun String.containsAny(values: Iterable<Uuid>): Where =
+        Where.ContainsAny(Path(this), values.map { it.sqlText })
 
     /** The text field matches [pattern]: `%` is any run of characters, `_` any one; ASCII letters ignore case. */
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
@@ -256,9 +309,26 @@ internal fun Where.render(inline: Boolean = false): Fragment {
 
         is Where.IsNotNull -> Fragment("${path.sql} IS NOT NULL")
 
-        is Where.Contains ->
-            Fragment("EXISTS (SELECT 1 FROM json_each(data, '${path.jsonPath}') WHERE value = ") +
-                value(value) + ")"
+        is Where.Contains -> {
+            val elements = values.map {
+                Fragment("EXISTS (SELECT 1 FROM json_each(data, '${path.jsonPath}') WHERE value = ") + value(it) + ")"
+            }
+            when (elements.size) {
+                0 -> Fragment("1 = 1")
+                1 -> elements.single()
+                else -> elements.joinToFragment(" AND ", prefix = "(", postfix = ")")
+            }
+        }
+
+        is Where.ContainsAny -> {
+            val element = "EXISTS (SELECT 1 FROM json_each(data, '${path.jsonPath}') WHERE value IN ("
+            when {
+                values.isEmpty() -> Fragment("0 = 1")
+                inline -> values.map(::value).joinToFragment(", ", prefix = element, postfix = "))")
+                // One parameter however many values, as for isIn.
+                else -> Fragment("${element}SELECT value FROM json_each(?)))", listOf(values.jsonArray))
+            }
+        }
 
         is Where.And -> Fragment("(") + left.render(inline) + " AND " + right.render(inline) + ")"
 

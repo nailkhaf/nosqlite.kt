@@ -169,6 +169,86 @@ internal class WhereTest {
     }
 
     @Test
+    fun `containsAll looks for every one of its values`() {
+        val fragment = where { "tags" containsAll listOf("kotlin", "sql") }.render()
+
+        assertEquals(
+            "(EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value = ?) AND " +
+                "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value = ?))",
+            fragment.sql,
+        )
+        assertEquals(listOf(SqlValue.Text("kotlin"), SqlValue.Text("sql")), fragment.params)
+    }
+
+    @Test
+    fun `containsAll with one value is the single-element contains`() {
+        assertEquals(
+            where { "tags" contains "kotlin" }.toString(),
+            where { "tags" containsAll listOf("kotlin") }.toString(),
+        )
+    }
+
+    @Test
+    fun `containsAll of nothing matches everything`() {
+        assertEquals("1 = 1", where { "tags" containsAll emptyList<String>() }.render().sql)
+        assertEquals("1 = 1", where { "counts" containsAll emptyList<Long>() }.render().sql)
+        assertEquals("1 = 1", where { "scores" containsAll emptyList<Double>() }.render().sql)
+        assertEquals("1 = 1", where { "flags" containsAll emptyList<Boolean>() }.render().sql)
+        assertEquals("1 = 1", where { "refs" containsAll emptyList<Uuid>() }.render().sql)
+    }
+
+    @Test
+    fun `containsAny looks for any of its values with one parameter`() {
+        val fragment = where { "tags" containsAny listOf("kotlin", "sql") }.render()
+
+        assertEquals(
+            "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value IN (SELECT value FROM json_each(?)))",
+            fragment.sql,
+        )
+        assertEquals(listOf(SqlValue.Text("""["kotlin","sql"]""")), fragment.params)
+    }
+
+    @Test
+    fun `containsAny spells out its values inline`() {
+        assertEquals(
+            "EXISTS (SELECT 1 FROM json_each(data, '$.tags') WHERE value IN ('kotlin', 'o''brien'))",
+            where { "tags" containsAny listOf("kotlin", "o'brien") }.toString(),
+        )
+    }
+
+    @Test
+    fun `containsAny of nothing matches nothing`() {
+        assertEquals("0 = 1", where { "tags" containsAny emptyList<String>() }.render().sql)
+        assertEquals("0 = 1", where { "counts" containsAny emptyList<Long>() }.render().sql)
+        assertEquals("0 = 1", where { "scores" containsAny emptyList<Double>() }.render().sql)
+        assertEquals("0 = 1", where { "flags" containsAny emptyList<Boolean>() }.render().sql)
+        assertEquals("0 = 1", where { "refs" containsAny emptyList<Uuid>() }.render().sql)
+    }
+
+    @Test
+    fun `array conditions encode their values like the single-element contains`() {
+        fun params(block: WhereScope.() -> Where) = where(block).render().params
+        val ada = uuid("ada")
+
+        assertEquals(listOf(SqlValue.Integer(1), SqlValue.Integer(2)), params { "counts" containsAll listOf(1, 2) })
+        assertEquals(listOf(SqlValue.Real(0.1), SqlValue.Real(2.5)), params { "scores" containsAll listOf(0.1, 2.5) })
+        assertEquals(
+            listOf(SqlValue.Integer(1), SqlValue.Integer(0)),
+            params { "flags" containsAll listOf(true, false) },
+        )
+        assertEquals(
+            listOf(SqlValue.Text(ada.toString()), SqlValue.Text(uuid("bob").toString())),
+            params { "refs" containsAll listOf(ada, uuid("bob")) },
+        )
+        assertEquals(listOf(SqlValue.Text("[1,2]")), params { "counts" containsAny listOf(1, 2) })
+        assertEquals(listOf(SqlValue.Text("[0.1,2.5]")), params { "scores" containsAny listOf(0.1, 2.5) })
+        assertEquals(listOf(SqlValue.Text("[1,0]")), params { "flags" containsAny listOf(true, false) })
+        assertEquals(listOf(SqlValue.Text("""["$ada"]""")), params { "refs" containsAny listOf(ada) })
+        assertFailsWith<IllegalArgumentException> { where { "scores" containsAll listOf(Double.NaN) } }
+        assertFailsWith<IllegalArgumentException> { where { "scores" containsAny listOf(Double.NaN) } }
+    }
+
+    @Test
     fun `inline rendering spells values out as literals`() {
         val condition = where { not("active".isTrue() or ("nickname" eq "o'neil")) }
 
@@ -206,6 +286,17 @@ internal class WhereTest {
             matching("cid") { ("tags" contains "kotlin") and ("age" gt 18) },
             matching("ann", "cid") { ("age" lt 18) or ("name.last" eq "Jones") },
             matching("bob") { not("tags" contains "kotlin") },
+            matching("ann") { "tags" containsAll listOf("kotlin", "sql") },
+            matching("ann", "cid") { "tags" containsAll listOf("kotlin") },
+            matching { "tags" containsAll listOf("kotlin", "rust") },
+            matching("ann", "bob", "cid") { "tags" containsAll emptyList<String>() },
+            matching("ann", "cid") { "tags" containsAny listOf("sql", "kotlin") },
+            matching("ann") { "tags" containsAny listOf("sql", "rust") },
+            matching { "tags" containsAny listOf("rust") },
+            matching { "tags" containsAny emptyList<String>() },
+            matching("bob") { not("tags" containsAny listOf("kotlin", "sql")) },
+            matching { "missing" containsAny listOf("kotlin") },
+            matching("cid") { ("tags" containsAll listOf("kotlin")) and not("tags" containsAny listOf("sql")) },
             matching("ann", "bob") { "email" isIn listOf("ann@example.com", "bob@example.com") },
             matching("cid") { "name.last" eq "Jones" },
             matching("ann", "bob", "cid") { "email" like "%@EXAMPLE.com" },
