@@ -65,7 +65,7 @@ internal class StreamingTest {
     }
 
     @Test
-    fun `sequence and stream follow the order, the condition and the page`() = runTest {
+    fun `sequence and stream follow the order and the condition and the page`() = runTest {
         val db = database()
 
         for ((i, order) in orders.withIndex()) {
@@ -116,7 +116,7 @@ internal class StreamingTest {
     }
 
     @Test
-    fun `a for loop over a sequence can suspend, query and write between documents`() = runTest {
+    fun `a for loop over a sequence can suspend and query and write between documents`() = runTest {
         val db = database()
         val counts = mutableListOf<Int>()
 
@@ -159,7 +159,7 @@ internal class StreamingTest {
     }
 
     @Test
-    fun `sequences left half read don't hold up later queries, the commit or the next transaction`() = runTest {
+    fun `sequences left half read don't hold up later queries or the commit or the next transaction`() = runTest {
         val db = database()
 
         val first = db.write {
