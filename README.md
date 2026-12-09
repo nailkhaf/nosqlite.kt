@@ -286,14 +286,15 @@ still reads the stored document. A selected field that a document doesn't have, 
 the class default applies: give a nullable property a default, as in `val nickname: String? = null`.
 `select` works in every read that takes a query: `list`, `firstOrNull`, `sequence`, `stream` and `observe`.
 
-`select<T>()` takes the fields from a class instead: one field per property, under its serial name and its
-`@JsonNames` alternatives. Each field is read whole, so a property that is a class, a map or a list gets all of it:
+`select<T>()` takes the fields from a class instead: exactly what the class decodes, at every depth. A property that
+is another class is narrowed to that class's properties. A list, a map, a sealed class or a `JsonObject` property is
+read whole. A property with `@JsonNames` is read from the first of its names the document has:
 
 ```kotlin
 @Serializable
 data class Contact(val id: Uuid, val name: Name)
 
-Users.list<Contact> { select<Contact>() }  // the same as select("id", "name")
+Users.list<Contact> { select<Contact>() }  // the same as select("id", "name.first", "name.last")
 ```
 
 It pays off for a small class over large documents; a class that declares most of the document reads faster without

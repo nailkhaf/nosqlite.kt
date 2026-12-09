@@ -22,12 +22,22 @@ internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Bo
 /** The parts of a query, set in [QueryScope]: `{ where { "age" gte 18 } }`. */
 public typealias QueryBlock = QueryScope.() -> Unit
 
+/**
+ * A field a query selects. It is read into the key [name], from the first of [name] and [alternatives] the document
+ * has: only [fields] of it, or all of it when there are none.
+ */
+internal class Field(
+    val name: String,
+    val alternatives: List<String> = emptyList(),
+    val fields: List<Field> = emptyList(),
+)
+
 internal data class Query(
     val condition: Where?,
     val orderBy: List<Order>,
     val limit: Int,
     val offset: Int,
-    val fields: List<Path> = emptyList(),
+    val fields: List<Field> = emptyList(),
 )
 
 /**
@@ -52,7 +62,7 @@ public class QueryScope internal constructor() {
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
     private var offset: Int? = null
-    private var fields: List<Path>? = null
+    private var fields: List<Field>? = null
 
     /**
      * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
@@ -60,14 +70,14 @@ public class QueryScope internal constructor() {
      * default applies. Every `select` in a query adds its fields; a query that selects none reads the whole document.
      */
     public fun select(vararg fields: String) {
-        this.fields = this.fields.orEmpty() + fields.map(::Path)
+        this.fields = this.fields.orEmpty() + fields.map { Path(it).names.field() }
     }
 
     /**
-     * Reads only the fields [T] declares: each property as one whole field, under its serial name and its
-     * `@JsonNames` alternatives. A property that is a class, a map or a list reads all of that field.
-     * `select<JsonObject>()` adds no field, so alone it reads the whole document; any other type without properties,
-     * such as `String` or a `Map`, fails.
+     * Reads only the fields [T] decodes, at every depth: a property that is a class is narrowed to that class's
+     * properties, while a list, a map, a sealed class or a `JsonObject` property is read whole. A property with
+     * `@JsonNames` is read from the first of its names the document has. `select<JsonObject>()` adds no field, so
+     * alone it reads the whole document; any other type without properties, such as `String` or a `Map`, fails.
      */
     public inline fun <reified T> select(): Unit = select(serializer<T>().descriptor)
 
@@ -131,23 +141,39 @@ public class OrderScope internal constructor() {
     }
 }
 
-/**
- * The fields a type with this descriptor reads, one per property and per `@JsonNames` alternative; none for
- * [JsonObject], which reads the whole document.
- */
-private fun SerialDescriptor.fields(): List<Path> {
+/** The field these keys lead to, each one inside the one before it. */
+private fun List<String>.field(): Field =
+    Field(first(), fields = if (size == 1) emptyList() else listOf(drop(1).field()))
+
+/** The fields a type with this descriptor reads; none for [JsonObject], which reads the whole document. */
+private fun SerialDescriptor.fields(): List<Field> {
     if (this == JsonObject.serializer().descriptor) return emptyList()
     require(kind == StructureKind.CLASS && !isInline && elementsCount > 0) {
         "select<T>() needs a class with properties, which $serialName is not: name the fields, as in select(\"id\")"
     }
-    val names = (0 until elementsCount).flatMap { index ->
-        val alternatives = getElementAnnotations(index).filterIsInstance<JsonNames>().flatMap { it.names.asList() }
-        listOf(getElementName(index)) + alternatives
-    }
-    return names.map { name ->
-        require('.' !in name) { "Invalid field '$name': keys must be identifiers" }
-        Path(name)
-    }
+    return properties(inside = emptyList())
+}
+
+/**
+ * One field per property of this class. A property that is a class with properties is narrowed to them, unless it is
+ * one of the classes it is [inside] of, which would never end; anything else is read whole.
+ */
+private fun SerialDescriptor.properties(inside: List<String>): List<Field> = List(elementsCount) { index ->
+    var type = getElementDescriptor(index)
+    while (type.isInline) type = type.getElementDescriptor(0)
+    val name = type.serialName.removeSuffix("?")
+    val narrowed = type.kind == StructureKind.CLASS && type.elementsCount > 0 && name !in inside
+    Field(
+        name = key(getElementName(index)),
+        alternatives = getElementAnnotations(index).filterIsInstance<JsonNames>().flatMap { it.names.map(::key) },
+        fields = if (narrowed) type.properties(inside + name) else emptyList(),
+    )
+}
+
+/** [name] as a key of a field, which can't hold a dot. */
+private fun key(name: String): String {
+    require('.' !in name) { "Invalid field '$name': keys must be identifiers" }
+    return Path(name).field
 }
 
 internal fun query(block: QueryBlock): Query = QueryScope().apply(block).build()

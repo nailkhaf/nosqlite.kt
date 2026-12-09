@@ -156,7 +156,7 @@ internal class ProjectionTest {
 
         assertEquals(
             listOf("id", "address.city", "id", "plan"),
-            query { select("id", "address.city"); select<Summary>(); select("plan") }.fields.map { it.field },
+            query { select("id", "address.city"); select<Summary>(); select("plan") }.fields.paths(),
         )
         assertEquals(
             json("""{"id":"$ada","address":{"city":"London"},"plan":"pro"}"""),
@@ -177,28 +177,70 @@ internal class ProjectionTest {
     )
 
     @Test
-    fun `select of a type names one field per property and alternative name`() {
+    fun `select of a type names the fields it decodes at every depth`() {
         assertEquals(
-            listOf("id", "address", "settings", "nickname", "tier", "plan", "level", "tags"),
-            query { select<Card>() }.fields.map { it.field },
+            listOf("id", "address.city", "settings", "nickname", "tier|plan|level", "tags"),
+            query { select<Card>() }.fields.paths(),
         )
-        assertEquals(listOf("id"), query { select(Summary.serializer().descriptor) }.fields.map { it.field })
+        assertEquals(listOf("id"), query { select(Summary.serializer().descriptor) }.fields.paths())
+    }
+
+    @Serializable
+    data class Geo(val lat: Double, val lon: Double)
+
+    @Serializable
+    data class Place(val city: String, val geo: Geo? = null, val labels: Map<String, String> = emptyMap())
+
+    @Serializable
+    @JvmInline
+    value class Boxed(val place: Place)
+
+    @Serializable
+    data class Node(val name: String, val next: Node? = null)
+
+    @Serializable
+    data class Deep(
+        val id: Uuid,
+        val place: Place? = null,
+        val boxed: Boxed? = null,
+        val name: Name? = null,
+        val shape: Shape? = null,
+        val extra: JsonObject? = null,
+        val node: Node? = null,
+        val places: List<Place> = emptyList(),
+        val empty: Empty? = null,
+        val settings: Settings? = null,
+    )
+
+    @Test
+    fun `select of a type narrows a nested class and reads anything else whole`() {
+        assertEquals(
+            listOf(
+                "id",
+                "place.city", "place.geo.lat", "place.geo.lon", "place.labels",
+                "boxed.city", "boxed.geo.lat", "boxed.geo.lon", "boxed.labels",
+                "name", "shape", "extra",
+                "node.name", "node.next",
+                "places", "empty", "settings",
+            ),
+            query { select<Deep>() }.fields.paths(),
+        )
     }
 
     @Test
-    fun `select of a type reads each of its fields whole and leaves the rest`() = runTest {
+    fun `select of a type reads only what the type decodes and leaves the rest`() = runTest {
         val db = seeded()
 
         db.read {
             assertEquals(
-                json("""{"id":"$ada","address":{"city":"London","zip":"N1"}}"""),
+                json("""{"id":"$ada","address":{"city":"London"}}"""),
                 Profiles.list<JsonObject> { select<City>() }.single(),
             )
             assertEquals(
                 json(
                     """
-                    {"id":"$ada","address":{"city":"London","zip":"N1"},"settings":{"theme":"dark","lang":"en"},
-                     "nickname":"countess","plan":"pro"}
+                    {"id":"$ada","address":{"city":"London"},"settings":{"theme":"dark","lang":"en"},
+                     "nickname":"countess","tier":"pro"}
                     """,
                 ),
                 Profiles.firstOrNull<JsonObject> { select<Card>() },
@@ -209,6 +251,42 @@ internal class ProjectionTest {
             )
         }
         assertEquals(listOf(Summary(ada)), with(db) { Profiles.observe<Summary> { select<Summary>() }.first() })
+    }
+
+    @Serializable
+    data class Renamed(
+        val id: Uuid,
+        @JsonNames("address") val home: Place? = null,
+        @JsonNames("plan", "level") val tier: String = "free",
+    )
+
+    @Test
+    fun `select of a type reads a property from the first of its names the document has`() = runTest {
+        val db = seeded()
+        db.write {
+            Profiles.insert(json("""{"id":"$alan","level":"max","plan":"pro","home":{"city":"Paris"},"address":1}"""))
+            Profiles.insert(json("""{"id":"${uuid("grace")}","address":null}"""))
+        }
+
+        val read = db.read { Profiles.list<JsonObject> { select<Renamed>(); orderBy { "id".asc } } }
+        val typed = db.read { Profiles.list<Renamed> { select<Renamed>(); orderBy { "id".asc } } }
+
+        assertEquals(
+            listOf(
+                json("""{"id":"$ada","home":{"city":"London"},"tier":"pro"}"""),
+                json("""{"id":"$alan","home":{"city":"Paris"},"tier":"pro"}"""),
+                json("""{"id":"${uuid("grace")}"}"""),
+            ),
+            read,
+        )
+        assertEquals(
+            listOf(
+                Renamed(ada, Place("London"), "pro"),
+                Renamed(alan, Place("Paris"), "pro"),
+                Renamed(uuid("grace")),
+            ),
+            typed,
+        )
     }
 
     @Test
@@ -337,4 +415,10 @@ internal class ProjectionTest {
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    /** Each selected field as its keys joined with dots, a key with alternatives as `key|other`. */
+    private fun List<Field>.paths(prefix: String = ""): List<String> = flatMap { field ->
+        val path = prefix + (listOf(field.name) + field.alternatives).joinToString("|")
+        if (field.fields.isEmpty()) listOf(path) else field.fields.paths("$path.")
+    }
 }
