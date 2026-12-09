@@ -265,6 +265,17 @@ internal class IndexTest {
     }
 
     @Test
+    fun `an index key keeps the default null placement`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            object : Collection("users") {
+                val byAge = index { "age".asc(nullsFirst = false) }
+            }
+        }
+
+        assertEquals("An index key can't set nullsFirst: age asc nulls last", error.message)
+    }
+
+    @Test
     fun `a partial index needs a condition`() {
         val error = assertFailsWith<IllegalArgumentException> {
             object : Collection("users") {
