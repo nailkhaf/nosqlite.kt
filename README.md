@@ -286,6 +286,20 @@ still reads the stored document. A selected field a document doesn't have is lef
 a stored `null` stays `null`.
 `select` works in every read that takes a query: `list`, `firstOrNull`, `forEach` and `observe`.
 
+`select<T>()` takes the fields from a class instead: one field per property, under its serial name and its
+`@JsonNames` alternatives. Each field is read whole, so a property that is a class, a map or a list gets all of it:
+
+```kotlin
+@Serializable
+data class Contact(val id: Uuid, val name: Name)
+
+Users.list<Contact> { select<Contact>() }  // the same as select("id", "name")
+```
+
+It pays off for a small class over large documents; a class that declares most of the document reads faster without
+`select`. `select<JsonObject>()` reads the whole document. Any other type without properties, such as `String`, a
+`Map` or a sealed class, fails: name the fields with `select("…")` instead.
+
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An
 `index { }` key block keeps the default placement and rejects `nullsFirst`.

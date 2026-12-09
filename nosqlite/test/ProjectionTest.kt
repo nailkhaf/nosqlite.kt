@@ -2,10 +2,14 @@ package io.github.nailkhaf.nosqlite
 
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlin.jvm.JvmInline
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
@@ -128,9 +132,114 @@ internal class ProjectionTest {
         )
         assertEquals(
             "select needs at least one field",
-            assertFailsWith<IllegalArgumentException> { query { select() } }.message,
+            assertFailsWith<IllegalArgumentException> { query { select(*emptyArray<String>()) } }.message,
         )
         assertFailsWith<IllegalArgumentException> { query { select("not a key") } }
+        assertEquals(
+            "select is already set",
+            assertFailsWith<IllegalStateException> { query { select<JsonObject>(); select<Summary>() } }.message,
+        )
+    }
+
+    @Serializable
+    data class Card(
+        val id: Uuid,
+        val address: Address,
+        val settings: Map<String, String> = emptyMap(),
+        @SerialName("nickname") val nick: String? = null,
+        @JsonNames("plan", "level") val tier: String = "free",
+        val tags: List<String> = emptyList(),
+    )
+
+    @Test
+    fun `select of a type names one field per property and alternative name`() {
+        assertEquals(
+            listOf("id", "address", "settings", "nickname", "tier", "plan", "level", "tags"),
+            query { select<Card>() }.fields?.map { it.field },
+        )
+        assertEquals(listOf("id"), query { select(Summary.serializer().descriptor) }.fields?.map { it.field })
+    }
+
+    @Test
+    fun `select of a type reads each of its fields whole and leaves the rest`() = runTest {
+        val db = seeded()
+
+        db.read {
+            assertEquals(
+                json("""{"id":"$ada","address":{"city":"London","zip":"N1"}}"""),
+                Profiles.list<JsonObject> { select<City>() }.single(),
+            )
+            assertEquals(
+                json(
+                    """
+                    {"id":"$ada","address":{"city":"London","zip":"N1"},"settings":{"theme":"dark","lang":"en"},
+                     "nickname":"countess","plan":"pro"}
+                    """,
+                ),
+                Profiles.firstOrNull<JsonObject> { select<Card>() },
+            )
+            assertEquals(
+                Card(ada, Address("London"), mapOf("theme" to "dark", "lang" to "en"), "countess", "pro"),
+                Profiles.byId().firstOrNull<Card> { select<Card>() },
+            )
+        }
+        assertEquals(listOf(Summary(ada)), with(db) { Profiles.observe<Summary> { select<Summary>() }.first() })
+    }
+
+    @Test
+    fun `select of JsonObject reads the whole document`() = runTest {
+        val db = seeded()
+
+        assertEquals(null, query { select<JsonObject>() }.fields)
+        assertEquals(downloaded, db.read { Profiles.list<JsonObject> { select<JsonObject>() } }.single())
+    }
+
+    enum class Plan { Free, Pro }
+
+    @Serializable
+    sealed interface Shape {
+        @Serializable
+        data class Circle(val radius: Int) : Shape
+    }
+
+    @Serializable
+    class Empty
+
+    @Serializable
+    object Settings
+
+    @Serializable
+    @JvmInline
+    value class Name(val value: String)
+
+    @Serializable
+    data class Dotted(@SerialName("name.last") val last: String)
+
+    @Test
+    fun `select of a type without properties fails`() {
+        val failures = listOf<() -> Unit>(
+            { query { select<String>() } },
+            { query { select<Int>() } },
+            { query { select<Plan>() } },
+            { query { select<List<Card>>() } },
+            { query { select<Map<String, String>>() } },
+            { query { select<JsonElement>() } },
+            { query { select<Shape>() } },
+            { query { select<Empty>() } },
+            { query { select<Settings>() } },
+            { query { select<Name>() } },
+        )
+
+        for (failure in failures) assertFailsWith<IllegalArgumentException> { failure() }
+        assertEquals(
+            "select<T>() needs a class with properties, which kotlin.String is not: " +
+                "name the fields, as in select(\"id\")",
+            assertFailsWith<IllegalArgumentException> { query { select<String>() } }.message,
+        )
+        assertEquals(
+            "Invalid field 'name.last': keys must be identifiers",
+            assertFailsWith<IllegalArgumentException> { query { select<Dotted>() } }.message,
+        )
     }
 
     @Test
