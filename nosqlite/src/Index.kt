@@ -21,7 +21,7 @@ public sealed class Index(
         return "index ${collection.name}($fields)" + (where?.let { " where $it" } ?: "")
     }
 
-    /** A non-unique index over declared document fields; calling it returns a [Lookup.Many]. */
+    /** A non-unique index over declared document fields; calling it with a condition returns a [Lookup.Many]. */
     public class Many internal constructor(
         collection: Collection,
         keys: List<Order>,
@@ -40,19 +40,22 @@ public sealed class Index(
         override val name: String = indexName(collection.name, fnv1a64(definition))
 
         /**
-         * Looks up [values] of this index's leading fields, in order; no values matches every indexed document.
-         * A `null` value matches a null or missing field. Reads without `orderBy` follow this index's remaining keys,
-         * or their reverse when [reversed].
+         * The indexed documents [where] matches, as a [Lookup.Many]; an empty block matches every indexed document.
+         * Reads without `orderBy` follow this index's keys, or their reverse when [reversed], leaving out the leading
+         * keys that a condition fixes with `eq`. Declare a function next to the index for each way it is meant to be
+         * used, and check its plan once with `explain`:
+         * ```
+         * val byDue = index("due")
+         * fun dueBefore(time: Long) = byDue { "due" lt time }
+         * ```
          */
-        public operator fun invoke(vararg values: Any?, reversed: Boolean = false): Lookup.Many {
-            require(values.size <= paths.size) { "$this takes at most ${paths.size} values, not ${values.size}" }
-            return Lookup.Many(this, values.map(::sqlValue), reversed)
-        }
+        public operator fun invoke(reversed: Boolean = false, where: Condition): Lookup.Many =
+            Lookup.Many(this, whereOrNull(where), reversed)
     }
 
     /**
      * The built-in unique index on every document's `id`, exposed as [Collection.byId]; calling it with a [Uuid]
-     * returns a [Lookup.Id], and calling it with no values returns a [Lookup.Many] ordered by `id`.
+     * returns a [Lookup.Id], and calling it with no id returns a [Lookup.Many] ordered by `id`.
      */
     public class Id internal constructor(collection: Collection) :
         Index(collection, listOf(Order(Path(ID), descending = false)), where = null) {
@@ -65,7 +68,7 @@ public sealed class Index(
          * Every document of this collection, ordered by `id` (or `id` descending when [reversed]) when no `orderBy` is
          * set.
          */
-        public operator fun invoke(reversed: Boolean = false): Lookup.Many = Lookup.Many(this, emptyList(), reversed)
+        public operator fun invoke(reversed: Boolean = false): Lookup.Many = Lookup.Many(this, where = null, reversed)
     }
 }
 

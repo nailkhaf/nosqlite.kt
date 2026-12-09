@@ -286,7 +286,7 @@ internal class QueryTest {
             assertEquals(4, Users.list<User> { where { if (minAge != null) "age" gte minAge } }.size)
             assertEquals(4, Users.count { })
             assertTrue(Users.exists { })
-            assertEquals(2, Users.byAge(36).count { })
+            assertEquals(2, Users.byAge { "age" eq 36 }.count { })
         }
         assertEquals(null, query { where { } }.condition)
         assertFailsWith<IllegalStateException> { query { where { }; where { "age" gt 1 } } }

@@ -20,6 +20,13 @@ internal class ExplainTest {
         val byDraftDue = index("due", where = { "draft" eq true })
     }
 
+    /** The collection of the README's plan checks. */
+    object Reviews : Collection("reviews") {
+        val byDeckDue = index("deck", "due")
+
+        fun dueIn(deck: String, before: Long) = byDeckDue { "deck" eq deck; "due" lt before }
+    }
+
     private suspend fun database(): NoSqlite = NoSqlite { +Cards }.also { db ->
         db.write {
             for (i in 1..20) Cards.insert(Card(uuid("card-$i"), "deck-${i % 3}", i.toLong(), draft = i % 4 == 0))
@@ -80,13 +87,13 @@ internal class ExplainTest {
 
         db.read {
             for (plan in listOf(
-                Cards.byDeckDue("deck-1").explain(),
-                Cards.byDeckDue("deck-1").explain { where { "due" gt 5 }; limit(3) },
+                Cards.byDeckDue { "deck" eq "deck-1" }.explain(),
+                Cards.byDeckDue { "deck" eq "deck-1" }.explain { where { "due" gt 5 }; limit(3) },
             )) {
                 assertFalse(plan.scansTable, "$plan")
                 assertFalse(plan.sorts, "$plan")
             }
-            assertTrue(Cards.byDeckDue.name in Cards.byDeckDue("deck-1").explain().toString())
+            assertTrue(Cards.byDeckDue.name in Cards.byDeckDue { "deck" eq "deck-1" }.explain().toString())
         }
     }
 
@@ -95,7 +102,7 @@ internal class ExplainTest {
         val db = database()
 
         db.read {
-            for (plan in listOf(Cards.byDue(reversed = true).explain(), Cards.explain { orderBy { "due".asc } })) {
+            for (plan in listOf(Cards.byDue(reversed = true) { }.explain(), Cards.explain { orderBy { "due".asc } })) {
                 assertEquals(listOf("SCAN nsq_cards USING INDEX ${Cards.byDue.name}"), plan.steps)
                 assertTrue(plan.scansTable, "$plan")
                 assertFalse(plan.sorts, "$plan")
@@ -107,7 +114,7 @@ internal class ExplainTest {
     fun `a lookup whose condition misses its index scans through the index`() = runTest {
         val db = database()
 
-        val plan = db.read { Cards.byDue().explain { where { "dueAt" lt 10 } } }
+        val plan = db.read { Cards.byDue { "dueAt" lt 10 }.explain() }
 
         assertTrue(plan.scansTable, "$plan")
         assertFalse(plan.sorts, "$plan")
@@ -117,10 +124,38 @@ internal class ExplainTest {
     fun `a partial index lookup reads through that index`() = runTest {
         val db = database()
 
-        val plan = db.read { Cards.byDraftDue().explain { where { "due" lt 10 } } }
+        val plan = db.read { Cards.byDraftDue { }.explain { where { "due" lt 10 } } }
 
         assertFalse(plan.scansTable, "$plan")
         assertTrue(Cards.byDraftDue.name in plan.toString(), "$plan")
+    }
+
+    @Test
+    fun `one test checks that a lookup function fits its index`() = runTest {
+        val db = NoSqlite { +Reviews }
+
+        val plan = db.read { Reviews.dueIn("kotlin", before = 10).explain() }
+
+        assertEquals(
+            listOf("SEARCH nsq_reviews USING INDEX ${Reviews.byDeckDue.name} (<expr>=? AND <expr><?)"),
+            plan.steps,
+        )
+        assertFalse(plan.scansTable, "$plan")
+        assertFalse(plan.sorts, "$plan")
+    }
+
+    @Test
+    fun `the plan catches a misspelled field a missing index and an order no index serves`() = runTest {
+        val db = NoSqlite { +Reviews }
+
+        db.read {
+            assertTrue(Reviews.byDeckDue { "dek" eq "kotlin" }.explain().scansTable)
+            assertTrue(Reviews.explain { where { "due" lt 10 } }.scansTable)
+            assertTrue(Reviews.explain { where { "deck" eq "kotlin" }; orderBy { "note".asc } }.sorts)
+            // Reading everything in the index's order scans by design, and still doesn't sort.
+            assertTrue(Reviews.byDeckDue { }.explain().scansTable)
+            assertFalse(Reviews.byDeckDue { }.explain().sorts)
+        }
     }
 
     @Test

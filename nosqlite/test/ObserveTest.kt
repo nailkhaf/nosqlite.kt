@@ -121,7 +121,7 @@ internal class ObserveTest {
     @Test
     fun `observe a lookup with its query`() = runTest {
         val db = database()
-        val found = collect(with(db) { Users.byAge(36).observe<User> { orderBy { "id".desc } } })
+        val found = collect(with(db) { Users.byAge { "age" eq 36 }.observe<User> { orderBy { "id".desc } } })
 
         db.write {
             Users.insert(ada)
@@ -135,7 +135,7 @@ internal class ObserveTest {
     @Test
     fun `observe an empty lookup emits documents in index order`() = runTest {
         val db = database()
-        val found = collect(with(db) { Users.byAge().observe<User>() })
+        val found = collect(with(db) { Users.byAge { }.observe<User>() })
 
         db.write {
             Users.insert(alan)
