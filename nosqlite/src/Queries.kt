@@ -86,22 +86,27 @@ internal object Queries {
      * into `{}` as a patch. A merge patch leaves out null members, which is what a field the document doesn't have
      * reads as, and what a stored null is.
      */
-    private fun document(fields: List<Path>): String =
-        if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(depth = 0)})"
+    private fun document(fields: List<Field>): String =
+        if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(parent = "$")})"
 
     /**
-     * A JSON object of these fields, which share their first [depth] keys. A field selected whole covers the ones
-     * under it. A nested object is built only where the document has an object, so a missing parent is left out too.
+     * A JSON object of these fields, read from under the JSON path [parent]. Fields of one name are one member: all
+     * of the field when any of them is, otherwise an object of what they select inside it, built only where the
+     * document has an object, so a missing parent is left out too. Alternative keys are tried in order.
      */
-    private fun List<Path>.selection(depth: Int): String {
-        val members = groupBy { it.names[depth] }.map { (name, under) ->
-            val path = "$." + under.first().names.take(depth + 1).joinToString(".")
-            val value = if (under.any { it.names.size == depth + 1 }) {
-                "data -> '$path'"
-            } else {
-                "CASE WHEN json_type(data, '$path') = 'object' THEN ${under.selection(depth + 1)} END"
+    private fun List<Field>.selection(parent: String): String {
+        val members = groupBy { it.name }.map { (name, same) ->
+            val whole = same.any { it.fields.isEmpty() }
+            val inside = same.flatMap { it.fields }
+            val values = (listOf(name) + same.flatMap { it.alternatives }).distinct().map { key ->
+                val path = "$parent.$key"
+                if (whole) {
+                    "data -> '$path'"
+                } else {
+                    "CASE WHEN json_type(data, '$path') = 'object' THEN ${inside.selection(path)} END"
+                }
             }
-            "'$name', $value"
+            "'$name', ${values.singleOrNull() ?: "coalesce(${values.joinToString(", ")})"}"
         }
         return "json_object(${members.joinToString(", ")})"
     }
