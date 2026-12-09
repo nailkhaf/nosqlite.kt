@@ -23,8 +23,120 @@ internal class WhereTest {
     }
 
     @Test
+    fun `every condition written in a block applies`() {
+        val fragment = where {
+            "age" gte 18
+            "name.last" eq "Smith"
+        }.render()
+
+        assertEquals("(data ->> '$.age' >= ? AND data ->> '$.name.last' = ?)", fragment.sql)
+        assertEquals(listOf(SqlValue.Integer(18), SqlValue.Text("Smith")), fragment.params)
+    }
+
+    @Test
+    fun `statements render as the infix and they replace`() {
+        assertEquals(
+            where { ("age" gte 18) and ("name.last" eq "Smith") }.toString(),
+            where { "age" gte 18; "name.last" eq "Smith" }.toString(),
+        )
+        assertEquals(
+            where { (("age" gte 18) and ("name.last" eq "Smith")) and ("active" eq true) }.toString(),
+            where { "age" gte 18; "name.last" eq "Smith"; "active" eq true }.toString(),
+        )
+    }
+
+    @Test
+    fun `a condition under an if applies only when it runs`() {
+        fun adults(onlyActive: Boolean) = where {
+            "age" gte 18
+            if (onlyActive) "active" eq true
+        }.toString()
+
+        assertEquals("(data ->> '$.age' >= 18 AND data ->> '$.active' = 1)", adults(onlyActive = true))
+        assertEquals("data ->> '$.age' >= 18", adults(onlyActive = false))
+    }
+
+    @Test
+    fun `or and and blocks group the conditions written in them`() {
+        val condition = where {
+            "age" gte 18
+            or {
+                "role" eq "admin"
+                "role" eq "owner"
+                and { "active" eq true; "score" gt 1.5 }
+            }
+        }
+
+        assertEquals(
+            "(data ->> '$.age' >= 18 AND ((data ->> '$.role' = 'admin' OR data ->> '$.role' = 'owner') OR " +
+                "(data ->> '$.active' = 1 AND data ->> '$.score' > 1.5)))",
+            condition.toString(),
+        )
+    }
+
+    @Test
+    fun `a block with one condition is that condition`() {
+        assertEquals("data ->> '$.age' >= 18", where { or { "age" gte 18 } }.toString())
+        assertEquals("data ->> '$.age' >= 18", where { and { "age" gte 18 } }.toString())
+    }
+
+    @Test
+    fun `infix operators take their operands out of the statements`() {
+        val condition = where {
+            "active" eq true
+            ("age" lt 18) or ("age" gt 65)
+            not("role" eq "admin")
+        }
+
+        assertEquals(
+            "((data ->> '$.active' = 1 AND (data ->> '$.age' < 18 OR data ->> '$.age' > 65)) AND " +
+                "NOT (data ->> '$.role' = 'admin'))",
+            condition.toString(),
+        )
+    }
+
+    @Test
+    fun `a condition from the enclosing block is used once`() {
+        val condition = where {
+            val minor = "age" lt 18
+            or { minor or ("age" gt 65) }
+        }
+
+        assertEquals("(data ->> '$.age' < 18 OR data ->> '$.age' > 65)", condition.toString())
+    }
+
+    @Test
+    fun `a condition kept in a val and used nowhere still applies`() {
+        val condition = where {
+            @Suppress("UNUSED_VARIABLE", "unused")
+            val adult = "age" gte 18
+            "active" eq true
+        }
+
+        assertEquals("(data ->> '$.age' >= 18 AND data ->> '$.active' = 1)", condition.toString())
+    }
+
+    @Test
+    fun `a block that writes no condition has none`() {
+        assertEquals(null, whereOrNull { })
+        assertEquals(null, whereOrNull { if (false) "age" gte 18 })
+        assertEquals(
+            "This block needs at least one condition",
+            assertFailsWith<IllegalArgumentException> { where { } }.message,
+        )
+        assertEquals(
+            "or { } needs at least one condition",
+            assertFailsWith<IllegalArgumentException> { where { or { } } }.message,
+        )
+        assertEquals(
+            "and { } needs at least one condition",
+            assertFailsWith<IllegalArgumentException> { where { "age" gte 18; and { } } }.message,
+        )
+    }
+
+    @Test
     fun `values bind as plain SQL values`() {
-        fun param(block: WhereScope.() -> Where) = where(block).render().params.single()
+        fun param(block: Condition) = where(block).render().params.single()
 
         assertEquals(SqlValue.Text("member"), param { "role" eq "member" })
         assertEquals(SqlValue.Integer(18), param { "age" eq 18 })
@@ -40,7 +152,7 @@ internal class WhereTest {
 
     @Test
     fun `integer literals and Int values bind as integers`() {
-        fun bound(block: WhereScope.() -> Where): SqlValue = where(block).render().params.single()
+        fun bound(block: Condition): SqlValue = where(block).render().params.single()
         val age = 18
 
         assertEquals(SqlValue.Integer(18), bound { "age" eq 18 })
@@ -65,7 +177,7 @@ internal class WhereTest {
 
     @Test
     fun `long double boolean and uuid overloads bind as SQL scalars`() {
-        fun bound(block: WhereScope.() -> Where): SqlValue = where(block).render().params.single()
+        fun bound(block: Condition): SqlValue = where(block).render().params.single()
         val ada = uuid("ada")
         val alan = uuid("alan")
 
@@ -228,7 +340,7 @@ internal class WhereTest {
 
     @Test
     fun `array conditions encode their values like the single-element contains`() {
-        fun params(block: WhereScope.() -> Where) = where(block).render().params
+        fun params(block: Condition) = where(block).render().params
         val ada = uuid("ada")
 
         assertEquals(listOf(SqlValue.Integer(1), SqlValue.Integer(2)), params { "counts" containsAll listOf(1, 2) })
@@ -287,6 +399,10 @@ internal class WhereTest {
             matching("cid") { ("tags" contains "kotlin") and ("age" gt 18) },
             matching("ann", "cid") { ("age" lt 18) or ("name.last" eq "Jones") },
             matching("bob") { not("tags" contains "kotlin") },
+            matching("cid") { "tags" contains "kotlin"; "age" gt 18 },
+            matching("ann", "cid") { or { "age" lt 18; "name.last" eq "Jones" } },
+            matching("ann") { "active" eq true; or { "role" eq "Admin"; and { "age" gt 40; "score" gt 1.0 } } },
+            matching("bob") { "active" eq false; ("age" lt 18) or ("age" gt 20) },
             matching("ann") { "tags" containsAll listOf("kotlin", "sql") },
             matching("ann", "cid") { "tags" containsAll listOf("kotlin") },
             matching { "tags" containsAll listOf("kotlin", "rust") },
@@ -382,7 +498,7 @@ internal class WhereTest {
         assertEquals("Unsupported number: NaN, SQLite has no NaN or infinity", nan.message)
     }
 
-    private fun matching(vararg ids: String, block: WhereScope.() -> Where) = where(block) to ids.toList()
+    private fun matching(vararg ids: String, block: Condition) = where(block) to ids.toList()
 
     private suspend fun NoSqlite.idsWhere(condition: Where): List<String> {
         val fragment = condition.render()

@@ -201,16 +201,24 @@ internal class QueryTest {
     @Test
     fun `each part of a query is set once`() {
         val messages = listOf<QueryScope.() -> Unit>(
-            { where { "age" gt 1 }; where { "age" lt 9 } },
             { orderBy { "age".asc }; orderBy { "age".desc } },
             { limit(1); limit(2) },
             { offset(1); offset(2) },
         ).map { assertFailsWith<IllegalStateException> { query(it) }.message }
 
         assertEquals(
-            listOf("where is already set", "orderBy is already set", "limit is already set", "offset is already set"),
+            listOf("orderBy is already set", "limit is already set", "offset is already set"),
             messages,
         )
+    }
+
+    @Test
+    fun `each where adds its conditions with and`() {
+        val oneBlock = query { where { "age" gt 1; "age" lt 9 } }
+        val twoBlocks = query { where { "age" gt 1 }; where { }; where { "age" lt 9 } }
+
+        assertEquals(oneBlock.condition.toString(), twoBlocks.condition.toString())
+        assertEquals(null, query { where { }; where { } }.condition)
     }
 
     @Test
@@ -222,6 +230,20 @@ internal class QueryTest {
         assertEquals(Int.MAX_VALUE, query.limit)
         assertEquals(0, query.offset)
         assertFalse("ORDER BY" in Queries.selectSql(Users.name, query).sql)
+    }
+
+    @Test
+    fun `a where block that writes no condition selects everything`() = runTest {
+        val db = database()
+        val minAge: Int? = null
+
+        db.read {
+            assertEquals(4, Users.list<User> { where { if (minAge != null) "age" gte minAge } }.size)
+            assertEquals(4, Users.count { })
+            assertTrue(Users.exists { })
+            assertEquals(2, Users.byAge(36).count { })
+        }
+        assertEquals(null, query { where { } }.condition)
     }
 
     @Test

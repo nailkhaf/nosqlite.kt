@@ -95,12 +95,12 @@ internal fun Lookup.Many.withCondition(query: Query): Query = query.copy(
 /** How many documents are found; with [condition], how many of them match it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.count(condition: Condition? = null): Long =
-    collection.count(combine(this.condition, condition?.let(::where)))
+    collection.count(combine(this.condition, condition?.let(::whereOrNull)))
 
 /** Whether any document is found; with [condition], whether any of them matches it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
-    collection.exists(combine(this.condition, condition?.let(::where)))
+    collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
 /**
  * Runs [action] on every document found that [query] selects, as [Collection.forEach] does: one row at a time from
@@ -166,9 +166,3 @@ public suspend fun <T> Lookup.Id.update(serializer: KSerializer<T>, value: T, me
 /** Deletes the document; the result is whether there was one. */
 context(_: WriteScope)
 public suspend fun Lookup.Id.delete(): Boolean = collection.delete(condition) > 0
-
-private fun combine(first: Where?, second: Where?): Where? = when {
-    first == null -> second
-    second == null -> first
-    else -> Where.And(first, second)
-}

@@ -21,8 +21,8 @@ public sealed class Where {
     override fun toString(): String = render(inline = true).sql
 }
 
-/** A filter built in [WhereScope]: `{ "age" gte 18 }`. */
-public typealias Condition = WhereScope.() -> Where
+/** A filter built in [WhereScope]: `{ "age" gte 18 }`. Every condition written in the block applies. */
+public typealias Condition = WhereScope.() -> Unit
 
 /** Marks the query builders, so an outer builder's functions don't leak into an inner block. */
 @DslMarker
@@ -33,13 +33,21 @@ public annotation class QueryDsl
  * [Boolean] (or [isTrue]/[isFalse]) and [Uuid] values. [Float] has no overload, since `toDouble()` isn't exact. Other
  * types are compared as they are stored, so an enum as its serial name:
  * ```
- * ("age" gte 18) and ("name.last" eq "Lovelace") and ("role" eq "member") and ("tags" contains "kotlin")
+ * "age" gte 18
+ * "name.last" eq "Lovelace"
+ * or { "role" eq "member"; "tags" contains "kotlin" }
  * ```
+ * Every condition written in the block applies: they are joined by `and`, in the order written. `or { }` and
+ * `and { }` group the conditions written in them, and infix `and`, `or` and [not] combine two conditions in place:
+ * `("age" lt 18) or ("age" gt 65)`. A condition kept in a `val` and used nowhere still applies.
+ *
  * An array field is tested with `contains` (one element), `containsAll` (every one of a list) and `containsAny`
  * (any of a list).
  */
 @QueryDsl
-public class WhereScope internal constructor() {
+public class WhereScope internal constructor(private val parent: WhereScope? = null) {
+    private val conditions = mutableListOf<Where>()
+
     /** The field equals [value]. */
     public infix fun String.eq(value: String): Where = compare(this, Comparison.Eq, SqlValue.Text(value))
 
@@ -139,95 +147,95 @@ public class WhereScope internal constructor() {
     /** The field equals one of [values]; none matches nothing. */
     @JvmName("isInText")
     public infix fun String.isIn(values: Iterable<String>): Where =
-        Where.In(Path(this), values.map(SqlValue::Text))
+        oneOf(this, values.map(SqlValue::Text))
 
     /** The field equals one of [values]; none matches nothing. A `List<Int>` needs `map(Int::toLong)`. */
     @JvmName("isInLong")
     public infix fun String.isIn(values: Iterable<Long>): Where =
-        Where.In(Path(this), values.map { it.sqlInteger })
+        oneOf(this, values.map { it.sqlInteger })
 
     /** The field equals one of [values]; none matches nothing. */
     @JvmName("isInDouble")
     public infix fun String.isIn(values: Iterable<Double>): Where =
-        Where.In(Path(this), values.map { it.sqlReal })
+        oneOf(this, values.map { it.sqlReal })
 
     /** The field equals one of [values], comparing booleans as 1 and 0; none matches nothing. */
     @JvmName("isInBoolean")
     public infix fun String.isIn(values: Iterable<Boolean>): Where =
-        Where.In(Path(this), values.map { it.sqlInteger })
+        oneOf(this, values.map { it.sqlInteger })
 
     /** The field equals one of [values], compared as [Uuid.toString]; none matches nothing. */
     @JvmName("isInUuid")
     public infix fun String.isIn(values: Iterable<Uuid>): Where =
-        Where.In(Path(this), values.map { it.sqlText })
+        oneOf(this, values.map { it.sqlText })
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: String): Where = Where.Contains(Path(this), listOf(SqlValue.Text(value)))
+    public infix fun String.contains(value: String): Where = allOf(this, listOf(SqlValue.Text(value)))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Long): Where = Where.Contains(Path(this), listOf(value.sqlInteger))
+    public infix fun String.contains(value: Long): Where = allOf(this, listOf(value.sqlInteger))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Int): Where = Where.Contains(Path(this), listOf(value.toLong().sqlInteger))
+    public infix fun String.contains(value: Int): Where = allOf(this, listOf(value.toLong().sqlInteger))
 
     /** The array field has an element equal to [value]. */
-    public infix fun String.contains(value: Double): Where = Where.Contains(Path(this), listOf(value.sqlReal))
+    public infix fun String.contains(value: Double): Where = allOf(this, listOf(value.sqlReal))
 
     /** The array field has an element equal to [value], comparing booleans as 1 and 0. */
-    public infix fun String.contains(value: Boolean): Where = Where.Contains(Path(this), listOf(value.sqlInteger))
+    public infix fun String.contains(value: Boolean): Where = allOf(this, listOf(value.sqlInteger))
 
     /** The array field has an element equal to [value], compared as [Uuid.toString]. */
-    public infix fun String.contains(value: Uuid): Where = Where.Contains(Path(this), listOf(value.sqlText))
+    public infix fun String.contains(value: Uuid): Where = allOf(this, listOf(value.sqlText))
 
     /** The array field has every one of [values]; none matches everything. */
     @JvmName("containsAllText")
     public infix fun String.containsAll(values: Iterable<String>): Where =
-        Where.Contains(Path(this), values.map(SqlValue::Text))
+        allOf(this, values.map(SqlValue::Text))
 
     /** The array field has every one of [values]; none matches everything. A `List<Int>` needs `map(Int::toLong)`. */
     @JvmName("containsAllLong")
     public infix fun String.containsAll(values: Iterable<Long>): Where =
-        Where.Contains(Path(this), values.map { it.sqlInteger })
+        allOf(this, values.map { it.sqlInteger })
 
     /** The array field has every one of [values]; none matches everything. */
     @JvmName("containsAllDouble")
     public infix fun String.containsAll(values: Iterable<Double>): Where =
-        Where.Contains(Path(this), values.map { it.sqlReal })
+        allOf(this, values.map { it.sqlReal })
 
     /** The array field has every one of [values], comparing booleans as 1 and 0; none matches everything. */
     @JvmName("containsAllBoolean")
     public infix fun String.containsAll(values: Iterable<Boolean>): Where =
-        Where.Contains(Path(this), values.map { it.sqlInteger })
+        allOf(this, values.map { it.sqlInteger })
 
     /** The array field has every one of [values], compared as [Uuid.toString]; none matches everything. */
     @JvmName("containsAllUuid")
     public infix fun String.containsAll(values: Iterable<Uuid>): Where =
-        Where.Contains(Path(this), values.map { it.sqlText })
+        allOf(this, values.map { it.sqlText })
 
     /** The array field has at least one of [values]; none matches nothing. */
     @JvmName("containsAnyText")
     public infix fun String.containsAny(values: Iterable<String>): Where =
-        Where.ContainsAny(Path(this), values.map(SqlValue::Text))
+        anyOf(this, values.map(SqlValue::Text))
 
     /** The array field has at least one of [values]; none matches nothing. A `List<Int>` needs `map(Int::toLong)`. */
     @JvmName("containsAnyLong")
     public infix fun String.containsAny(values: Iterable<Long>): Where =
-        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
+        anyOf(this, values.map { it.sqlInteger })
 
     /** The array field has at least one of [values]; none matches nothing. */
     @JvmName("containsAnyDouble")
     public infix fun String.containsAny(values: Iterable<Double>): Where =
-        Where.ContainsAny(Path(this), values.map { it.sqlReal })
+        anyOf(this, values.map { it.sqlReal })
 
     /** The array field has at least one of [values], comparing booleans as 1 and 0; none matches nothing. */
     @JvmName("containsAnyBoolean")
     public infix fun String.containsAny(values: Iterable<Boolean>): Where =
-        Where.ContainsAny(Path(this), values.map { it.sqlInteger })
+        anyOf(this, values.map { it.sqlInteger })
 
     /** The array field has at least one of [values], compared as [Uuid.toString]; none matches nothing. */
     @JvmName("containsAnyUuid")
     public infix fun String.containsAny(values: Iterable<Uuid>): Where =
-        Where.ContainsAny(Path(this), values.map { it.sqlText })
+        anyOf(this, values.map { it.sqlText })
 
     /** The text field matches [pattern]: `%` is any run of characters, `_` any one; ASCII letters ignore case. */
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
@@ -239,29 +247,82 @@ public class WhereScope internal constructor() {
     public fun String.isFalse(): Where = compare(this, Comparison.Eq, SqlValue.Integer(0))
 
     /** The field is null or missing. */
-    public fun String.isNull(): Where = Where.IsNull(Path(this))
+    public fun String.isNull(): Where = add(Where.IsNull(Path(this)))
 
     /** The field is present and not null. */
-    public fun String.isNotNull(): Where = Where.IsNotNull(Path(this))
+    public fun String.isNotNull(): Where = add(Where.IsNotNull(Path(this)))
 
     /** Both conditions hold. */
-    public infix fun Where.and(other: Where): Where = Where.And(this, other)
+    public infix fun Where.and(other: Where): Where = combine(this, other, Where::And)
 
     /** Either condition holds. */
-    public infix fun Where.or(other: Where): Where = Where.Or(this, other)
+    public infix fun Where.or(other: Where): Where = combine(this, other, Where::Or)
 
     /** [condition] does not hold. */
-    public fun not(condition: Where): Where = Where.Not(condition)
+    public fun not(condition: Where): Where {
+        use(condition)
+        return add(Where.Not(condition))
+    }
+
+    /** Every condition written in [conditions] holds; as one condition here. */
+    public fun and(conditions: Condition): Where = add(group("and", conditions, Where::And))
+
+    /** At least one condition written in [conditions] holds; as one condition here. */
+    public fun or(conditions: Condition): Where = add(group("or", conditions, Where::Or))
+
+    /** The conditions written in this scope and not yet part of another, joined by [join]; null when there are none. */
+    internal fun build(join: (Where, Where) -> Where = Where::And): Where? = conditions.reduceOrNull(join)
+
+    private fun group(name: String, block: Condition, join: (Where, Where) -> Where): Where =
+        requireNotNull(WhereScope(parent = this).apply(block).build(join)) { "$name { } needs at least one condition" }
+
+    private fun combine(left: Where, right: Where, join: (Where, Where) -> Where): Where {
+        use(left)
+        use(right)
+        return add(join(left, right))
+    }
+
+    private fun <W : Where> add(condition: W): W {
+        conditions += condition
+        return condition
+    }
+
+    // An operand may have been written in an enclosing block.
+    private fun use(condition: Where) {
+        if (!conditions.remove(condition)) parent?.use(condition)
+    }
 
     private fun compare(field: String, comparison: Comparison, value: SqlValue): Where =
-        Where.Compare(Path(field), comparison, value)
+        add(Where.Compare(Path(field), comparison, value))
+
+    private fun oneOf(field: String, values: List<SqlValue>): Where = add(Where.In(Path(field), values))
+
+    private fun allOf(field: String, values: List<SqlValue>): Where = add(Where.Contains(Path(field), values))
+
+    private fun anyOf(field: String, values: List<SqlValue>): Where = add(Where.ContainsAny(Path(field), values))
 }
 
 internal enum class Comparison(val sql: String) {
     Eq("="), Neq("!="), Gt(">"), Gte(">="), Lt("<"), Lte("<="), Like("LIKE"),
 }
 
-internal fun where(block: Condition): Where = WhereScope().block()
+/** The conditions [block] writes, joined by `and`; null when it writes none. */
+internal fun whereOrNull(block: Condition): Where? = WhereScope().apply(block).build()
+
+/** Both conditions joined with `and`; a missing one leaves the other. */
+internal fun combine(first: Where?, second: Where?): Where? = when {
+    first == null -> second
+    second == null -> first
+    else -> Where.And(first, second)
+}
+
+/** As [whereOrNull], for a block that must write a condition. */
+internal fun where(block: Condition): Where =
+    requireNotNull(whereOrNull(block)) { "This block needs at least one condition" }
+
+/** As [where], with [instead] saying in the error what to write when the block has no condition. */
+internal fun where(block: Condition, instead: String): Where =
+    requireNotNull(whereOrNull(block)) { "This block needs at least one condition; $instead" }
 
 /** A finite [Double] as a SQL real; `NaN` and infinities are rejected. */
 internal val Double.sqlReal: SqlValue

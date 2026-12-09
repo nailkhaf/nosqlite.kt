@@ -265,6 +265,17 @@ internal class IndexTest {
     }
 
     @Test
+    fun `a partial index needs a condition`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            object : Collection("users") {
+                val byNickname = index("nickname", where = { })
+            }
+        }
+
+        assertEquals("This block needs at least one condition", error.message)
+    }
+
+    @Test
     fun `mixed direction indexes store DESC and preserve ASC index hashes`() = runTest {
         val mixed = object : Collection("users") {
             val byAgeAsc = index { "age".asc }

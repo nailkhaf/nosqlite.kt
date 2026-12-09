@@ -11,7 +11,8 @@ public typealias QueryBlock = QueryScope.() -> Unit
 internal data class Query(val condition: Where?, val orderBy: List<Order>, val limit: Int, val offset: Int)
 
 /**
- * Builds a query: which documents, in what order, and which page. Each part is set at most once:
+ * Builds a query: which documents, in what order, and which page. Each `where` adds its conditions with `and`; the
+ * other parts are set at most once:
  * ```
  * Users.list<User> {
  *     where { "age" gte 18 }
@@ -32,10 +33,12 @@ public class QueryScope internal constructor() {
     private var limit: Int? = null
     private var offset: Int? = null
 
-    /** Which documents match [condition]. */
+    /**
+     * Which documents match every condition written in [condition], and those of any other `where` in this query; a
+     * block that writes none adds nothing.
+     */
     public fun where(condition: Condition) {
-        check(this.condition == null) { "where is already set" }
-        this.condition = WhereScope().condition()
+        this.condition = combine(this.condition, whereOrNull(condition))
     }
 
     /** Sort keys in order, each a field followed by `.asc` or `.desc`. */
