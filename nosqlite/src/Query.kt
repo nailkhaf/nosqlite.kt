@@ -151,7 +151,7 @@ private fun SerialDescriptor.fields(): List<Field> {
     require(kind == StructureKind.CLASS && !isInline && elementsCount > 0) {
         "select<T>() needs a class with properties, which $serialName is not: name the fields, as in select(\"id\")"
     }
-    return properties(inside = emptyList())
+    return properties(inside = listOf(serialName.removeSuffix("?")))
 }
 
 /**
