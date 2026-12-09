@@ -1,0 +1,113 @@
+package io.github.nailkhaf.nosqlite
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
+import kotlin.test.Test
+import kotlin.uuid.Uuid
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Covers reading a query's plan with explain. */
+internal class ExplainTest {
+
+    @Serializable
+    data class Card(val id: Uuid, val deck: String, val due: Long, val draft: Boolean = false, val note: String = "")
+
+    object Cards : Collection("cards") {
+        val byDue = index("due")
+        val byDeckDue = index("deck", "due")
+        val byDraftDue = index("due", where = { "draft" eq true })
+    }
+
+    private suspend fun database(): NoSqlite = NoSqlite { +Cards }.also { db ->
+        db.write {
+            for (i in 1..20) Cards.insert(Card(uuid("card-$i"), "deck-${i % 3}", i.toLong(), draft = i % 4 == 0))
+        }
+    }
+
+    @Test
+    fun `a condition on a field without an index scans the table`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.explain { where { "note" eq "x" } } }
+
+        assertTrue(plan.scansTable, "$plan")
+        assertEquals(listOf("SCAN nsq_cards"), plan.steps)
+    }
+
+    @Test
+    fun `a range on an indexed field searches the index`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.explain { where { "due" lt 10 } } }
+
+        assertFalse(plan.scansTable, "$plan")
+        assertTrue(plan.steps.single().startsWith("SEARCH nsq_cards USING INDEX ${Cards.byDue.name} "), "$plan")
+    }
+
+    @Test
+    fun `a misspelled field scans the table`() = runTest {
+        val db = database()
+
+        assertTrue(db.read { Cards.explain { where { "dueAt" lt 10 } } }.scansTable)
+    }
+
+    @Test
+    fun `equality on a composite index's first key and a range on the next seek both`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.explain { where { "deck" eq "deck-1"; "due" lt 10 } } }
+
+        assertFalse(plan.scansTable, "$plan")
+        assertTrue(Cards.byDeckDue.name in plan.toString(), "$plan")
+    }
+
+    @Test
+    fun `sorts says whether orderBy needs a temp b-tree`() = runTest {
+        val db = database()
+
+        db.read {
+            assertFalse(Cards.explain { orderBy { "due".asc } }.sorts)
+            assertTrue(Cards.explain { orderBy { "note".asc } }.sorts)
+            assertTrue(Cards.explain { orderBy { "note".asc } }.scansTable)
+        }
+    }
+
+    @Test
+    fun `a lookup explains its own read`() = runTest {
+        val db = database()
+
+        db.read {
+            for (plan in listOf(
+                Cards.byDeckDue("deck-1").explain(),
+                Cards.byDeckDue("deck-1").explain { where { "due" gt 5 }; limit(3) },
+                Cards.byDue(reversed = true).explain(),
+            )) {
+                assertFalse(plan.scansTable, "$plan")
+                assertFalse(plan.sorts, "$plan")
+            }
+            assertTrue(Cards.byDeckDue.name in Cards.byDeckDue("deck-1").explain().toString())
+        }
+    }
+
+    @Test
+    fun `a partial index lookup reads through that index`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.byDraftDue().explain { where { "due" lt 10 } } }
+
+        assertFalse(plan.scansTable, "$plan")
+        assertTrue(Cards.byDraftDue.name in plan.toString(), "$plan")
+    }
+
+    @Test
+    fun `explain reads no documents and leaves the result unchanged`() = runTest {
+        val db = database()
+        val query: QueryScope.() -> Unit = { where { "due" lt 4 }; orderBy { "due".desc } }
+
+        db.read { Cards.explain(query) }
+
+        assertEquals(listOf(3L, 2L, 1L), db.read { Cards.list<Card>(query).map { it.due } })
+    }
+}

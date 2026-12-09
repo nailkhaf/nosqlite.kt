@@ -196,12 +196,9 @@ internal class LookupTest {
             Users.byAgeNewest(36),
             Users.byAgeNewest(36, reversed = true),
         )) {
-            val select = Queries.selectSql(Users.name, lookup.withCondition(query { }))
-            val params = select.params.iterator()
-            val sql = Regex("\\?").replace(select.sql) { params.next().literal }
-            val plan = db.querySql("EXPLAIN QUERY PLAN $sql").joinToString { it.last()!! }
-            assertTrue("USING INDEX" in plan, plan)
-            assertFalse("TEMP B-TREE" in plan, plan)
+            val plan = db.read { lookup.explain() }
+            assertTrue("USING INDEX" in plan.toString(), "$plan")
+            assertFalse(plan.sorts, "$plan")
         }
     }
 
@@ -238,12 +235,9 @@ internal class LookupTest {
             Users.byId(),
             Users.byId(reversed = true),
         )) {
-            val select = Queries.selectSql(Users.name, lookup.withCondition(query { }))
-            val params = select.params.iterator()
-            val sql = Regex("\\?").replace(select.sql) { params.next().literal }
-            val plan = db.querySql("EXPLAIN QUERY PLAN $sql").joinToString { it.last()!! }
-            assertTrue("USING INDEX" in plan, plan)
-            assertFalse("TEMP B-TREE" in plan, plan)
+            val plan = db.read { lookup.explain() }
+            assertTrue("USING INDEX" in plan.toString(), "$plan")
+            assertFalse(plan.sorts, "$plan")
         }
 
         db.write {
@@ -268,12 +262,9 @@ internal class LookupTest {
         }
 
         for (lookup in listOf(Nicknames.byNickname(), Nicknames.byNickname(reversed = true))) {
-            val select = Queries.selectSql(Nicknames.name, lookup.withCondition(query { }))
-            val params = select.params.iterator()
-            val sql = Regex("\\?").replace(select.sql) { params.next().literal }
-            val plan = db.querySql("EXPLAIN QUERY PLAN $sql").joinToString { it.last()!! }
-            assertTrue(Nicknames.byNickname.name in plan, plan)
-            assertFalse("TEMP B-TREE" in plan, plan)
+            val plan = db.read { lookup.explain() }
+            assertTrue(Nicknames.byNickname.name in plan.toString(), "$plan")
+            assertFalse(plan.sorts, "$plan")
         }
     }
 
@@ -321,12 +312,9 @@ internal class LookupTest {
     @Test
     fun `a lookup reads through its index`() = runTest {
         val db = database()
-        val lookup = Users.byName("Lovelace")
-        val sql = Queries.selectSql(Users.name, Query(lookup.condition, emptyList(), limit = 1, offset = 0)).sql
+        val plan = db.read { Users.byName("Lovelace").explain { limit(1) } }
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "'x'")).joinToString { it.last()!! }
-
-        assertTrue(Users.byName.name in plan, plan)
+        assertTrue(Users.byName.name in plan.toString(), "$plan")
     }
 
     @Test

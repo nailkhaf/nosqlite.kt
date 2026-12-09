@@ -149,12 +149,10 @@ internal class QueryTest {
     @Test
     fun `sorting by an indexed field reads the index in order`() = runTest {
         val db = database()
-        val sql = Queries.selectSql(Users.name, query { orderBy { "age".asc } }).sql
+        val plan = db.read { Users.explain { orderBy { "age".asc } } }
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
-
-        assertTrue(Users.byAge.name in plan, plan)
-        assertFalse("TEMP B-TREE" in plan, plan)
+        assertTrue(Users.byAge.name in plan.toString(), "$plan")
+        assertFalse(plan.sorts, "$plan")
     }
 
     @Test

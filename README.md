@@ -15,7 +15,8 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
+  query plans with `explain`
 - Streaming with an open cursor (`useSequence`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -310,6 +311,25 @@ db.read {
     }
 }
 ```
+
+### Checking a query plan
+
+`explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
+`scansTable` says whether it reads every row of the collection without an index, and `sorts` whether it sorts the
+rows itself for `orderBy`. It works on a collection and on a lookup, and fits in tests:
+
+```kotlin
+db.read {
+    val plan = Cards.explain { where { "due" lt dayEnd }; orderBy { "due".asc } }
+    println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr><?)
+    assertFalse(plan.scansTable)
+    assertFalse(plan.sorts)
+    assertTrue(Cards.explain { where { "dueAt" lt dayEnd } }.scansTable) // no index on a misspelled field
+}
+```
+
+A query reads through an index when its condition or sort uses the indexed field, written the same way, whether
+or not it goes through a lookup.
 
 ### Observing
 
