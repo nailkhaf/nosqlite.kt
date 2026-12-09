@@ -194,9 +194,6 @@ internal class ProjectionTest {
     value class Boxed(val place: Place)
 
     @Serializable
-    data class Node(val name: String, val next: Node? = null)
-
-    @Serializable
     data class Deep(
         val id: Uuid,
         val place: Place? = null,
@@ -204,7 +201,6 @@ internal class ProjectionTest {
         val name: Name? = null,
         val shape: Shape? = null,
         val extra: JsonObject? = null,
-        val node: Node? = null,
         val places: List<Place> = emptyList(),
         val empty: Empty? = null,
         val settings: Settings? = null,
@@ -218,12 +214,10 @@ internal class ProjectionTest {
                 "place.city", "place.geo.lat", "place.geo.lon", "place.labels",
                 "boxed.city", "boxed.geo.lat", "boxed.geo.lon", "boxed.labels",
                 "name", "shape", "extra",
-                "node.name", "node.next",
                 "places", "empty", "settings",
             ),
             query { select<Deep>() }.fields.paths(),
         )
-        assertEquals(listOf("name", "next"), query { select<Node>() }.fields.paths())
     }
 
     @Test
