@@ -85,11 +85,11 @@ internal object Queries {
     }
 
     /**
-     * The whole document, or only [fields] of it in its shape. `json_set` creates the objects a nested field needs;
+     * The whole document when [fields] is empty, or only [fields] of it in its shape. `json_set` creates the objects a nested field needs;
      * a field the document doesn't have is set at a key no [Path] can name, which is then removed.
      */
-    private fun document(fields: List<Path>?): String {
-        if (fields == null) return "json(data)"
+    private fun document(fields: List<Path>): String {
+        if (fields.isEmpty()) return "json(data)"
         val sets = fields.joinToString(", ") {
             "CASE WHEN json_type(data, '${it.jsonPath}') IS NULL THEN '$MISSING' ELSE '${it.jsonPath}' END, " +
                 "data -> '${it.jsonPath}'"

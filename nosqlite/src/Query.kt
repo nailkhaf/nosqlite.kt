@@ -27,12 +27,12 @@ internal data class Query(
     val orderBy: List<Order>,
     val limit: Int,
     val offset: Int,
-    val fields: List<Path>? = null,
+    val fields: List<Path> = emptyList(),
 )
 
 /**
- * Builds a query: which documents, in what order, and which page. Each `where` adds its conditions with `and`; the
- * other parts are set at most once:
+ * Builds a query: which documents, in what order, and which page. Each `where` adds its conditions with `and` and
+ * each `select` adds its fields; the other parts are set at most once:
  * ```
  * Users.list<User> {
  *     where { "age" gte 18 }
@@ -52,33 +52,28 @@ public class QueryScope internal constructor() {
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
     private var offset: Int? = null
-    private var fields: List<Path>? = null
-    private var selected = false
+    private val fields = mutableListOf<Path>()
 
     /**
      * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
      * `{"id": …, "name": {"last": …}}`. A field a document doesn't have is left out, so the type's default applies.
+     * Every `select` in a query adds its fields; a query that selects none reads the whole document.
      */
     public fun select(vararg fields: String) {
-        require(fields.isNotEmpty()) { "select needs at least one field" }
-        select(fields.map(::Path))
+        this.fields += fields.map(::Path)
     }
 
     /**
      * Reads only the fields [T] declares: each property as one whole field, under its serial name and its
      * `@JsonNames` alternatives. A property that is a class, a map or a list reads all of that field.
-     * `select<JsonObject>()` reads the whole document; any other type without properties, such as `String` or a
-     * `Map`, fails.
+     * `select<JsonObject>()` adds no field, so alone it reads the whole document; any other type without properties,
+     * such as `String` or a `Map`, fails.
      */
     public inline fun <reified T> select(): Unit = select(serializer<T>().descriptor)
 
     /** As the reified overload, with the [descriptor] of the type's serializer. */
-    public fun select(descriptor: SerialDescriptor): Unit = select(descriptor.fields())
-
-    private fun select(fields: List<Path>?) {
-        check(!selected) { "select is already set" }
-        selected = true
-        this.fields = fields
+    public fun select(descriptor: SerialDescriptor) {
+        fields += descriptor.fields()
     }
 
     /**
@@ -109,7 +104,8 @@ public class QueryScope internal constructor() {
         this.offset = offset
     }
 
-    internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields)
+    internal fun build(): Query =
+        Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields.toList())
 }
 
 /** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
@@ -136,11 +132,11 @@ public class OrderScope internal constructor() {
 }
 
 /**
- * The fields a type with this descriptor reads, one per property and per `@JsonNames` alternative, or null for the
- * whole document, which only [JsonObject] reads.
+ * The fields a type with this descriptor reads, one per property and per `@JsonNames` alternative; none for
+ * [JsonObject], which reads the whole document.
  */
-private fun SerialDescriptor.fields(): List<Path>? {
-    if (this == JsonObject.serializer().descriptor) return null
+private fun SerialDescriptor.fields(): List<Path> {
+    if (this == JsonObject.serializer().descriptor) return emptyList()
     require(kind == StructureKind.CLASS && !isInline && elementsCount > 0) {
         "select<T>() needs a class with properties, which $serialName is not: name the fields, as in select(\"id\")"
     }
