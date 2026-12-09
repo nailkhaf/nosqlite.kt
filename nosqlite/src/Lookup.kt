@@ -166,9 +166,3 @@ public suspend fun <T> Lookup.Id.update(serializer: KSerializer<T>, value: T, me
 /** Deletes the document; the result is whether there was one. */
 context(_: WriteScope)
 public suspend fun Lookup.Id.delete(): Boolean = collection.delete(condition) > 0
-
-private fun combine(first: Where?, second: Where?): Where? = when {
-    first == null -> second
-    second == null -> first
-    else -> Where.And(first, second)
-}
