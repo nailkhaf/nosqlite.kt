@@ -15,7 +15,7 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array conditions, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id
 - Streaming with an open cursor (`forEach`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -221,7 +221,7 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
 and `forEach<T>(query) { action }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
 block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
-`and`; `orderBy`, `limit` and `offset` are set at most once:
+`and` and each `select` adds its fields; `orderBy`, `limit` and `offset` are set at most once:
 
 ```kotlin
 Users.list<User> {
@@ -279,6 +279,27 @@ types `isIn` takes:
 "tags" containsAll listOf("kotlin", "sqlite")  // has all of them; an empty list matches every document
 "tags" containsAny listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
 ```
+
+`select("id", "name.last")` reads only those fields of each document, in its shape
+(`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
+still reads the stored document. A selected field that a document doesn't have, or stores as `null`, is left out, so
+the class default applies: give a nullable property a default, as in `val nickname: String? = null`.
+`select` works in every read that takes a query: `list`, `firstOrNull`, `forEach` and `observe`.
+
+`select<T>()` takes the fields from a class instead: exactly what the class decodes, at every depth. A property that
+is another class is narrowed to that class's properties. A list, a map, a sealed class or a `JsonObject` property is
+read whole. A property with `@JsonNames` is read from the first of its names the document has:
+
+```kotlin
+@Serializable
+data class Contact(val id: Uuid, val name: Name)
+
+Users.list<Contact> { select<Contact>() }  // the same as select("id", "name.first", "name.last")
+```
+
+It pays off for a small class over large documents; a class that declares most of the document reads faster without
+`select`. `select<JsonObject>()` adds no field, so alone it reads the whole document. Any other type without
+properties, such as `String`, a `Map` or a sealed class, fails: name the fields with `select("…")` instead.
 
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An

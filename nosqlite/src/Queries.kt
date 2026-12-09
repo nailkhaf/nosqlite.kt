@@ -78,7 +78,37 @@ internal object Queries {
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
-        return Fragment("SELECT json(data) FROM ${table(collection)}") + where(query.condition) + page
+        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page
+    }
+
+    /**
+     * The whole document when [fields] is empty, or only [fields] of it in its shape: an object of the fields, merged
+     * into `{}` as a patch. A merge patch leaves out null members, which is what a field the document doesn't have
+     * reads as, and what a stored null is.
+     */
+    private fun document(fields: List<Field>): String =
+        if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(parent = "$")})"
+
+    /**
+     * A JSON object of these fields, read from under the JSON path [parent]. Fields of one name are one member: all
+     * of the field when any of them is, otherwise an object of what they select inside it, built only where the
+     * document has an object, so a missing parent is left out too. Alternative keys are tried in order.
+     */
+    private fun List<Field>.selection(parent: String): String {
+        val members = groupBy { it.name }.map { (name, same) ->
+            val whole = same.any { it.fields.isEmpty() }
+            val inside = same.flatMap { it.fields }
+            val values = (listOf(name) + same.flatMap { it.alternatives }).distinct().map { key ->
+                val path = "$parent.$key"
+                if (whole) {
+                    "data -> '$path'"
+                } else {
+                    "CASE WHEN json_type(data, '$path') = 'object' THEN ${inside.selection(path)} END"
+                }
+            }
+            "'$name', ${values.singleOrNull() ?: "coalesce(${values.joinToString(", ")})"}"
+        }
+        return "json_object(${members.joinToString(", ")})"
     }
 
     fun count(collection: String, condition: Where?): Statement<Unit, Long> =
