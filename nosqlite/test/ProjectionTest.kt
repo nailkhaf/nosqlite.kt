@@ -142,11 +142,10 @@ internal class ProjectionTest {
         val db = seeded()
         val streamed = mutableListOf<JsonObject>()
 
-        db.read { streamed += Profiles.sequence<JsonObject> { select("plan") } }
         db.read { streamed += Profiles.stream<JsonObject> { select("plan") }.toList() }
         val observed = with(db) { Profiles.observe<JsonObject> { select("plan") }.first() }
 
-        assertEquals(List(2) { json("""{"plan":"pro"}""") }, streamed)
+        assertEquals(listOf(json("""{"plan":"pro"}""")), streamed)
         assertEquals(listOf(json("""{"plan":"pro"}""")), observed)
     }
 

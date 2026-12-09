@@ -3,6 +3,7 @@ package io.github.nailkhaf.nosqlite
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.chunked
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -14,7 +15,7 @@ import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** Covers reading documents one at a time with sequence and stream. */
+/** Covers reading documents one at a time with stream. */
 internal class StreamingTest {
 
     @Serializable
@@ -53,83 +54,48 @@ internal class StreamingTest {
     private val byId: QueryBlock = { orderBy { "id".asc } }
 
     @Test
-    fun `sequence and stream read every document and return the result`() = runTest {
+    fun `stream reads every document and returns the result`() = runTest {
         val db = database()
 
-        val sequenced = db.read { Users.sequence<User>().toSet() }
         val streamed = db.read { Users.stream<User>().toList() }
 
-        assertEquals(users.toSet(), sequenced)
         assertEquals(users.size, streamed.size)
         assertEquals(users.toSet(), streamed.toSet())
     }
 
     @Test
-    fun `sequence and stream follow the order and the condition and the page`() = runTest {
+    fun `stream follows the order and the condition and the page`() = runTest {
         val db = database()
 
         for ((i, order) in orders.withIndex()) {
             val query: QueryScope.() -> Unit = { order(); where { "age" neq null }; limit(4); offset(1) }
+
             val listed = db.read { Users.list<User>(query) }
 
-            assertEquals(listed, db.read { Users.sequence<User>(query).toList() }, "sequence, order $i")
-            assertEquals(listed, db.read { Users.stream<User>(query).toList() }, "stream, order $i")
+            assertEquals(listed, db.read { Users.stream<User>(query).toList() }, "order $i")
         }
     }
 
     @Test
-    fun `sequence and stream of a lookup read the documents found`() = runTest {
-        val db = database()
-        val thirty = users.filter { it.age == 30 }.sortedBy { it.id }
-
-        db.read {
-            assertEquals(thirty, Users.byAge(30).sequence<User>(byId).toList())
-            assertEquals(thirty, Users.byAge(30).stream<User>(byId).toList())
-        }
-    }
-
-    @Test
-    fun `sequence takes sequence operators and stops early`() = runTest {
+    fun `stream of a lookup reads the documents found`() = runTest {
         val db = database()
 
-        db.read {
-            assertEquals(
-                users.map { it.id }.sorted().chunked(3),
-                Users.sequence<User>(byId).map { it.id }.chunked(3).toList(),
-            )
-            assertEquals(users.sortedBy { it.id }.take(2), Users.sequence<User>(byId).take(2).toList())
-            assertEquals(100, Users.sequence<User> { where { "age" gte 30 } }.sumOf { it.age!! })
-        }
+        val thirty = db.read { Users.byAge(30).stream<User>(byId).toList() }
+
+        assertEquals(users.filter { it.age == 30 }.sortedBy { it.id }, thirty)
     }
 
     @Test
     fun `stream takes flow operators that suspend and stops early`() = runTest {
         val db = database()
 
-        val firstTwo = db.read {
-            Users.stream<User>(byId).map { delay(1); it.id }.take(2).toList()
-        }
+        val batches = db.read { Users.stream<User>(byId).map { delay(1); it.id }.chunked(3).toList() }
+        val firstTwo = db.read { Users.stream<User>(byId).map { it.id }.take(2).toList() }
 
+        assertEquals(users.map { it.id }.sorted().chunked(3), batches)
         assertEquals(users.map { it.id }.sorted().take(2), firstTwo)
         // The statement of the stream that stopped early was closed, and the same query runs again.
         assertEquals(users.size, db.read { Users.stream<User>(byId).toList() }.size)
-    }
-
-    @Test
-    fun `a for loop over a sequence can suspend and query and write between documents`() = runTest {
-        val db = database()
-        val counts = mutableListOf<Int>()
-
-        db.write {
-            for (user in Users.sequence<User>()) {
-                delay(1)
-                counts += Users.sequence<User>().count() + Users.list<User>().size
-                if (user.age == 20) Log.insert(user)
-            }
-        }
-
-        assertEquals(users.map { users.size * 2 }, counts)
-        assertEquals(users.filter { it.age == 20 }, db.read { Log.list<User>() })
     }
 
     @Test
@@ -149,84 +115,18 @@ internal class StreamingTest {
     }
 
     @Test
-    fun `a sequence is walked once and a stream runs again on every collection`() = runTest {
+    fun `a stream runs its query again on every collection`() = runTest {
         val db = database()
 
-        assertFailsWith<IllegalStateException> {
-            db.read { Users.sequence<User>().let { all -> all.count() + all.count() } }
-        }
-        assertEquals(users.size * 2, db.read { Users.stream<User>().let { all -> all.toList() + all.toList() } }.size)
-    }
-
-    @Test
-    fun `sequences left half read don't hold up later queries or the commit or the next transaction`() = runTest {
-        val db = database()
-
-        val first = db.write {
-            val halves = List(3) { Users.sequence<User>(byId).iterator().also { it.next() } }
-            Log.insert(users.first())
-            halves.map { it.next() }
+        val twice = db.write {
+            val all = Users.stream<User>()
+            val before = all.toList()
+            Users.delete { "age" eq 30 }
+            before to all.toList()
         }
 
-        assertEquals(List(3) { users.sortedBy { it.id }[1] }, first)
-        assertEquals(listOf(users.first()), db.read { Log.list<User>() })
-        assertEquals(users.sortedBy { it.id }, db.read { Users.sequence<User>(byId).toList() })
-    }
-
-    @Test
-    fun `a sequence left half read doesn't keep its reader on an old snapshot`() = runTest {
-        withTempFile(maxReaders = 1) { location ->
-            val db = NoSqlite(location) { +Users }
-            db.write { for (user in users) Users.insert(user) }
-
-            db.read { Users.sequence<User>().first() }
-            db.write { Users.delete { "age" eq 30 } }
-
-            assertEquals(users.filter { it.age != 30 }.toSet(), db.read { Users.list<User>() }.toSet())
-            db.close()
-        }
-    }
-
-    @Test
-    fun `a write that fails with a sequence half read rolls back`() = runTest {
-        val db = database()
-
-        assertFailsWith<IllegalStateException> {
-            db.write {
-                Users.sequence<User>().first()
-                Log.insert(users.first())
-                error("stop")
-            }
-        }
-
-        assertEquals(emptyList(), db.read { Log.list<User>() })
-        assertEquals(users.size, db.read { Users.sequence<User>().count() })
-    }
-
-    @Test
-    fun `a sequence can't be read after its read ended`() = runTest {
-        val db = database()
-
-        val leaked = db.read { Users.sequence<User>().iterator().also { it.next() } }
-        val unread = db.read { Users.sequence<User>() }
-
-        for (read in listOf<() -> Any?>({ leaked.next() }, { unread.first() })) {
-            val error = assertFailsWith<IllegalStateException> { read() }
-            assertEquals("A sequence can only be read inside the read or write that made it", error.message)
-        }
-    }
-
-    @Test
-    fun `a sequence made in a nested write ends with it`() = runTest {
-        val db = database()
-
-        db.write {
-            val outer = Users.sequence<User>(byId).iterator()
-            val inner = db.write { outer.next(); Users.sequence<User>().iterator() }
-
-            assertFailsWith<IllegalStateException> { inner.next() }
-            assertEquals(users.sortedBy { it.id }[1], outer.next())
-        }
+        assertEquals(users.toSet(), twice.first.toSet())
+        assertEquals(users.filter { it.age != 30 }.toSet(), twice.second.toSet())
     }
 
     @Test
@@ -241,44 +141,26 @@ internal class StreamingTest {
     }
 
     @Test
-    fun `a stream made in a write is collected in a write nested in it`() = runTest {
-        val db = database()
-
-        val collected = db.write {
-            val all = Users.stream<User>(byId)
-            db.write { all.toList() }
-        }
-
-        assertEquals(users.sortedBy { it.id }, collected)
-    }
-
-    @Test
-    fun `sequence and stream stop when the reader throws and the database keeps working`() = runTest {
+    fun `stream stops when its collector throws and the database keeps working`() = runTest {
         val db = database()
         var visited = 0
 
         assertFailsWith<IllegalStateException> {
-            db.read { for (user in Users.sequence<User>()) if (++visited == 3) error("stop") }
-        }
-        assertFailsWith<IllegalStateException> {
-            db.read { Users.stream<User>().collect { if (++visited == 6) error("stop") } }
+            db.read { Users.stream<User>().collect { if (++visited == 3) error("stop") } }
         }
 
-        assertEquals(6, visited)
+        assertEquals(3, visited)
         assertEquals(users, db.read { Users.list<User>() })
     }
 
     @Test
-    fun `sequence and stream stop when cancelled`() = runTest {
+    fun `stream stops when cancelled`() = runTest {
         val db = database()
-        var sequenced = 0
-        var streamed = 0
+        var visited = 0
 
-        launch { db.read { for (user in Users.sequence<User>()) if (++sequenced == 2) cancel() } }.join()
-        launch { db.read { Users.stream<User>().collect { if (++streamed == 2) cancel() } } }.join()
+        launch { db.read { Users.stream<User>().collect { if (++visited == 2) cancel() } } }.join()
 
-        assertEquals(2, sequenced)
-        assertEquals(2, streamed)
+        assertEquals(2, visited)
         assertEquals(users, db.read { Users.list<User>() })
     }
 }

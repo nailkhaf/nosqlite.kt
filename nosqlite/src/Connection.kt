@@ -28,9 +28,6 @@ internal class Connection(private val sqlite: SQLiteConnection) {
         return result
     }
 
-    /** A new statement for [sql] that is not cached: the caller closes it. */
-    fun prepare(sql: String): SQLiteStatement = sqlite.prepare(sql)
-
     fun inTransaction(): Boolean = sqlite.inTransaction()
 
     /**

@@ -1,6 +1,5 @@
 package io.github.nailkhaf.nosqlite
 
-import androidx.sqlite.SQLiteStatement
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -10,23 +9,7 @@ import kotlin.coroutines.CoroutineContext
  * Inside `read { }` or `write { }`: documents can be read.
  * A read transaction sees one snapshot. It never nests: a read inside any transaction runs in that transaction.
  */
-public open class ReadScope internal constructor(
-    internal val connection: Connection,
-    internal val pool: ConnectionPool,
-) {
-    /** Whether this transaction is over, so its sequences and streams can't be read any more. */
-    internal var ended: Boolean = false
-        private set
-
-    /** The statements of the sequences still being read in this transaction; null until the first one. */
-    internal var cursors: MutableList<SQLiteStatement>? = null
-
-    /** Marks the transaction over and closes the statements its sequences left open. */
-    internal fun end() {
-        ended = true
-        cursors?.forEach { it.close() }
-    }
-}
+public open class ReadScope internal constructor(internal val connection: Connection, internal val pool: ConnectionPool)
 
 /**
  * Inside `write { }`: documents can also be inserted, updated and deleted.
@@ -148,17 +131,11 @@ private suspend fun activeScope(pool: ConnectionPool): ReadScope? {
     return active
 }
 
-/** Whether the current coroutine runs in this transaction, or in a write nested in it, and it is not over. */
-internal suspend fun ReadScope.isCurrent(): Boolean =
-    !ended && currentCoroutineContext()[ActiveScope]?.scope?.connection === connection
+/** Whether the current coroutine runs in this transaction. */
+internal suspend fun ReadScope.isCurrent(): Boolean = currentCoroutineContext()[ActiveScope]?.scope === this
 
-// The scope ends before the commit or rollback, so no cursor is left open on the connection.
 private suspend fun <S : ReadScope, R> withScope(scope: S, block: suspend context(S) () -> R): R =
-    try {
-        withContext(ActiveScope(scope)) { context(scope) { block() } }
-    } finally {
-        scope.end()
-    }
+    withContext(ActiveScope(scope)) { context(scope) { block() } }
 
 private class ActiveScope(val scope: ReadScope) : CoroutineContext.Element {
     override val key: CoroutineContext.Key<*> get() = Key

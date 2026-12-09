@@ -113,16 +113,6 @@ context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
     collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
-/** The documents found that [query] selects, read one row at a time as [Collection.sequence] does. */
-context(_: ReadScope)
-public suspend inline fun <reified T> Lookup.Many.sequence(noinline query: QueryBlock = {}): Sequence<T> =
-    sequence(serializer(), query)
-
-/** As the reified overload, with an explicit [serializer]. */
-context(_: ReadScope)
-public suspend fun <T> Lookup.Many.sequence(serializer: KSerializer<T>, query: QueryBlock = {}): Sequence<T> =
-    collection.sequence(serializer, withCondition(query(query)))
-
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
 public inline fun <reified T> Lookup.Many.stream(noinline query: QueryBlock = {}): Flow<T> = stream(serializer(), query)
