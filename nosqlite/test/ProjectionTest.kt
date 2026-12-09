@@ -225,6 +225,7 @@ internal class ProjectionTest {
             ),
             query { select<Deep>() }.fields.paths(),
         )
+        assertEquals(listOf("name", "next"), query { select<Node>() }.fields.paths())
     }
 
     @Test
