@@ -170,6 +170,7 @@ internal class IndexTest {
         val db = NoSqlite { +Users }
         val sql = Queries.selectSql(
             Users.name,
+            emptySet(),
             Query(Users.byId(ada.id).condition, emptyList(), limit = 1, offset = 0),
         ).sql
 

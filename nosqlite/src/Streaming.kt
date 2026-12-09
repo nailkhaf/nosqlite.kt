@@ -32,7 +32,7 @@ internal suspend fun <T> Collection.useSequence(
     query: Query,
     block: suspend (Sequence<T>) -> Unit,
 ) {
-    val select = Queries.selectSql(name, query)
+    val select = Queries.selectSql(name, times, query)
     val job = currentCoroutineContext()[Job]
     withConnection {
         select.useRows(job) { rows -> block(rows.map { decode(name, serializer, it) }) }

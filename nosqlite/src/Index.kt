@@ -31,13 +31,17 @@ public sealed class Index(
             require(keys.isNotEmpty()) { "Index without fields" }
         }
 
-        /** What the index is made of, as SQL: the part of `CREATE INDEX` after its table. */
-        internal val definition: String =
-            keys.joinToString(", ", prefix = "(", postfix = ")") {
-                if (it.descending) "${it.path.sql} DESC" else it.path.sql
-            } + (where?.let { " WHERE ${it.render(inline = true).sql}" } ?: "")
+        /**
+         * What the index is made of, as SQL: the part of `CREATE INDEX` after its table. Built on each use, so a field
+         * marked a time after this index was declared is indexed as a time too.
+         */
+        internal val definition: String
+            get() = keys.joinToString(", ", prefix = "(", postfix = ")") {
+                val key = it.path.sql(collection.times)
+                if (it.descending) "$key DESC" else key
+            } + (where?.let { " WHERE ${it.render(inline = true, collection.times).sql}" } ?: "")
 
-        override val name: String = indexName(collection.name, fnv1a64(definition))
+        override val name: String get() = indexName(collection.name, fnv1a64(definition))
 
         /**
          * The indexed documents [where] matches, as a [Lookup.Many]; an empty block matches every indexed document.
@@ -45,8 +49,8 @@ public sealed class Index(
          * keys that a condition fixes with `eq`. Declare a function next to the index for each way it is meant to be
          * used, and check its plan once with `explain`:
          * ```
-         * val byDue = index("due")
-         * fun dueBefore(time: Long) = byDue { "due" lt time }
+         * val byDue = index(time("due"))
+         * fun dueBefore(time: Instant) = byDue { "due" lt time }
          * ```
          */
         public operator fun invoke(reversed: Boolean = false, where: Condition): Lookup.Many =

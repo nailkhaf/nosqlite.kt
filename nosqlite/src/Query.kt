@@ -6,9 +6,9 @@ internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Bo
     /** Whether [nullsFirst] differs from SQLite's own placement, so the SQL must spell it out. */
     val placesNulls: Boolean get() = nullsFirst == descending
 
-    val sql: String
-        get() = "${path.sql} ${if (descending) "DESC" else "ASC"}" +
-            if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
+    /** The key as SQL, by time when its field is marked or named in [times]. */
+    fun sql(times: Set<String>): String = "${path.sql(times)} ${if (descending) "DESC" else "ASC"}" +
+        if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
 
     override fun toString(): String = "$path ${if (descending) "desc" else "asc"}" +
         if (placesNulls) " nulls ${if (nullsFirst) "first" else "last"}" else ""
@@ -89,7 +89,10 @@ public class QueryScope internal constructor() {
     internal fun build(): Query = Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields)
 }
 
-/** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
+/**
+ * Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last.
+ * `time("createdAt").desc` sorts by time a field no index marks.
+ */
 @QueryDsl
 public class OrderScope internal constructor() {
     internal val keys: List<Order>
@@ -106,6 +109,21 @@ public class OrderScope internal constructor() {
 
     /** Largest first; null and missing values come first with [nullsFirst], otherwise last. */
     public fun String.desc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = true, nullsFirst))
+
+    /** [field] marked as holding a time, for this sort: `time("createdAt").desc`. */
+    public fun time(field: String): TimeField = TimeField(Path(field, time = true))
+
+    /** Earliest first; null and missing values come first. */
+    public val TimeField.asc: Unit get() = add(Order(path, descending = false))
+
+    /** Earliest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun TimeField.asc(nullsFirst: Boolean): Unit = add(Order(path, descending = false, nullsFirst))
+
+    /** Latest first; null and missing values come last. */
+    public val TimeField.desc: Unit get() = add(Order(path, descending = true))
+
+    /** Latest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun TimeField.desc(nullsFirst: Boolean): Unit = add(Order(path, descending = true, nullsFirst))
 
     private fun add(order: Order) {
         keys += order

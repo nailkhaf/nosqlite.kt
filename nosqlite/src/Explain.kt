@@ -35,6 +35,7 @@ public suspend fun Lookup.Many.explain(query: QueryBlock = {}): QueryPlan =
 context(_: ReadScope)
 internal suspend fun Collection.explain(query: Query): QueryPlan {
     // EXPLAIN QUERY PLAN rows are (id, parent, notused, detail).
-    val explain = (Fragment("EXPLAIN QUERY PLAN ") + Queries.selectSql(name, query)).statement(rows { getText(3) })
+    val select = Queries.selectSql(name, times, query)
+    val explain = (Fragment("EXPLAIN QUERY PLAN ") + select).statement(rows { getText(3) })
     return QueryPlan(withConnection { explain.execute() }, tableName(name))
 }

@@ -136,6 +136,57 @@ A field is its JSON key, as stored: `"age"`, `"name.last"` for a nested object, 
 renamed with `@SerialName`. Keys are identifiers. The document id is the JSON key `id`, so a property that serializes
 under another name is not the id.
 
+### Time fields
+
+A `kotlin.time.Instant` is stored as ISO 8601 text with as many fraction digits as it needs: `09:00:00Z`,
+`09:00:00.500Z`, `09:00:00.481457430Z`. As text these sort wrong, since `"…00Z"` comes after `"…00.500Z"`. Mark a
+field that holds a time with `time()`, and nosqlite compares, sorts and indexes it by time.
+
+Mark it in an index, and every condition, sort and index of the collection on that field uses its time:
+
+```kotlin
+@Serializable
+data class Schedule(val due: Instant)
+
+@Serializable
+data class Card(val id: Uuid, val answer: String, val schedule: Schedule)
+
+object Cards : Collection("cards") {
+    // cards that have an answer, in the order they come due
+    val activeByDue = index(time("schedule.due")) { "answer" neq "" }
+
+    fun dueBefore(dayEnd: Instant) = activeByDue { "schedule.due" lt dayEnd }
+}
+
+db.read {
+    Cards.dueBefore(dayEnd).list<Card>()                  // in time order, through the index
+    Cards.dueBefore(dayEnd).count()
+    Cards.list<Card> { orderBy { "schedule.due".desc } }  // latest first
+}
+```
+
+`time()` goes wherever an index takes a field: `index("deck", time("schedule.due"))`, or
+`index { "deck".asc; time("schedule.due").desc }`. A field no index marks is marked in the query instead, for that
+`where` or `orderBy` only:
+
+```kotlin
+Cards.list<Card> {
+    where { time("createdAt") gte weekAgo }
+    orderBy { time("createdAt").desc }
+}
+```
+
+`eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `isIn` take an `Instant`, and `eq null` and `neq null` work as for any field.
+A mark in `where` doesn't carry over to `orderBy`, so mark the field in both. Without a mark, an `Instant` compares as
+its text, as a `Uuid` does.
+
+A time is read as SQLite's `unixepoch(field, 'subsec')`: seconds, to the millisecond. Two times in the same
+millisecond are equal, so `09:00:00.481457430Z` equals `09:00:00.481Z`. SQLite rounds to the nearest millisecond, and
+reads the `Instant` a condition takes the same way, so a stored time always equals the `Instant` it was stored from.
+A null or missing time is null, as for any field, and so is a value SQLite can't read as a time: a number, other
+text, or a year after 9999. Marking a field changes its indexes, so they are created again when the database next
+opens. Times stored as epoch-millisecond numbers read as null, so rewrite them as text before marking the field.
+
 ### Indexes
 
 `index("age")` takes one field or several, in order, and an optional `where` that makes the index partial:
@@ -153,9 +204,9 @@ the index is written once:
 
 ```kotlin
 object Cards : Collection("cards") {
-    val activeByDue = index("schedule.due", where = { "answer" neq "" })
+    val activeByDue = index(time("schedule.due"), where = { "answer" neq "" })
 
-    fun activeByDue(due: Instant) = activeByDue { "schedule.due" lt due.toEpochMilliseconds() }
+    fun activeByDue(due: Instant) = activeByDue { "schedule.due" lt due }
 }
 
 db.read { Cards.activeByDue(now).list<Card> { limit(20) } }
@@ -275,10 +326,11 @@ A `where`, `count` or `exists` block that writes no condition matches every docu
 partial index it is an error, so a block whose `if`s are all false never updates or deletes everything. A condition
 kept in a `val` and used nowhere still applies.
 
-Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
+Conditions compare text, `Int`, `Long`, `Double`, `Boolean`, `Uuid` and `Instant`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern (`"title" like "%milk%"`,
 case-insensitive for ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>`
-needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`.
+needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`. An `Instant` compares
+by time on a [time field](#time-fields), and as `Instant.toString()` on any other.
 
 `"deletedAt" eq null` finds a field that is null or missing and `"deletedAt" neq null` one that is present. `eq` and
 `neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
@@ -343,9 +395,9 @@ Give each lookup function one test, so a condition that doesn't fit its index fa
 
 ```kotlin
 object Cards : Collection("cards") {
-    val byDeckDue = index("deck", "due")
+    val byDeckDue = index("deck", time("due"))
 
-    fun dueIn(deck: String, before: Long) = byDeckDue { "deck" eq deck; "due" lt before }
+    fun dueIn(deck: String, before: Instant) = byDeckDue { "deck" eq deck; "due" lt before }
 }
 
 @Test

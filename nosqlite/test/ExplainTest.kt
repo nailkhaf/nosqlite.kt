@@ -3,6 +3,7 @@ package io.github.nailkhaf.nosqlite
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlin.test.Test
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,10 +23,12 @@ internal class ExplainTest {
 
     /** The collection of the README's plan checks. */
     object Reviews : Collection("reviews") {
-        val byDeckDue = index("deck", "due")
+        val byDeckDue = index("deck", time("due"))
 
-        fun dueIn(deck: String, before: Long) = byDeckDue { "deck" eq deck; "due" lt before }
+        fun dueIn(deck: String, before: Instant) = byDeckDue { "deck" eq deck; "due" lt before }
     }
+
+    private val dayEnd = Instant.parse("2026-12-10T00:00:00Z")
 
     private suspend fun database(): NoSqlite = NoSqlite { +Cards }.also { db ->
         db.write {
@@ -134,7 +137,7 @@ internal class ExplainTest {
     fun `one test checks that a lookup function fits its index`() = runTest {
         val db = NoSqlite { +Reviews }
 
-        val plan = db.read { Reviews.dueIn("kotlin", before = 10).explain() }
+        val plan = db.read { Reviews.dueIn("kotlin", before = dayEnd).explain() }
 
         assertEquals(
             listOf("SEARCH nsq_reviews USING INDEX ${Reviews.byDeckDue.name} (<expr>=? AND <expr><?)"),
@@ -150,7 +153,7 @@ internal class ExplainTest {
 
         db.read {
             assertTrue(Reviews.byDeckDue { "dek" eq "kotlin" }.explain().scansTable)
-            assertTrue(Reviews.explain { where { "due" lt 10 } }.scansTable)
+            assertTrue(Reviews.explain { where { "due" lt dayEnd } }.scansTable)
             assertTrue(Reviews.explain { where { "deck" eq "kotlin" }; orderBy { "note".asc } }.sorts)
             // Reading everything in the index's order scans by design, and still doesn't sort.
             assertTrue(Reviews.byDeckDue { }.explain().scansTable)
