@@ -1,5 +1,6 @@
 package io.github.nailkhaf.nosqlite
 
+import androidx.sqlite.SQLiteStatement
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -17,14 +18,13 @@ public open class ReadScope internal constructor(
     internal var ended: Boolean = false
         private set
 
-    /** The open cursors of the sequences made in this transaction; null until the first one. */
-    internal var cursors: MutableList<Cursor>? = null
+    /** The statements of the sequences still being read in this transaction; null until the first one. */
+    internal var cursors: MutableList<SQLiteStatement>? = null
 
-    /** Marks the transaction over and hands back the statements of its cursors, read to the end or not. */
-    internal suspend fun end() {
+    /** Marks the transaction over and closes the statements its sequences left open. */
+    internal fun end() {
         ended = true
-        val cursors = cursors ?: return
-        withContext(NonCancellable) { for (cursor in cursors) cursor.release(connection) }
+        cursors?.forEach { it.close() }
     }
 }
 

@@ -27,15 +27,22 @@ context(scope: ReadScope)
 internal suspend fun <T> Collection.sequence(serializer: KSerializer<T>, query: Query): Sequence<T> {
     val select = Queries.selectSql(name, query)
     val job = currentCoroutineContext()[Job]
-    val cursor = mapErrors(name) { select.open() }
+    val cursors = scope.cursors ?: mutableListOf<SQLiteStatement>().also { scope.cursors = it }
+    // A statement of its own, not a cached one: it stays open between rows, until the last row or the transaction's
+    // end, whichever comes first.
+    val statement = mapErrors(name) { scope.connection.prepare(select.sql) }
+    cursors += statement
+    statement.bind(select.params)
     // Spelled out, since inside a Collection a bare `sequence { }` is the function above.
     return kotlin.sequences.sequence {
         while (true) {
             check(!scope.ended) { "A sequence can only be read inside the read or write that made it" }
             job?.ensureActive()
-            if (!mapErrors(name) { cursor.step() }) break
-            yield(decode(name, serializer, cursor.row))
+            if (!mapErrors(name) { statement.step() }) break
+            yield(decode(name, serializer, statement))
         }
+        statement.close()
+        cursors -= statement
     }.constrainOnce()
 }
 
@@ -67,52 +74,4 @@ internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Fl
             }
         }
     }
-}
-
-/**
- * The statement one [sequence] steps through. It stays out of the statement cache, so other queries can run between
- * rows, until its transaction hands it back: at the next [open] once it is [finished], or when the transaction ends.
- */
-internal class Cursor(private val sql: String, private val statement: SQLiteStatement) {
-    /** Whether the last row was read or a step failed, so nothing more is read from the statement. */
-    var finished: Boolean = false
-        private set
-    private var failed = false
-
-    /** The current row, after a [step] that returned true. */
-    val row: SQLiteStatement get() = statement
-
-    /** Moves to the next row; false after the last one. A statement whose step throws is closed, not reused. */
-    fun step(): Boolean {
-        val stepped = try {
-            statement.step()
-        } catch (e: Throwable) {
-            finished = true
-            failed = true
-            statement.close()
-            throw e
-        }
-        if (!stepped) finished = true
-        return stepped
-    }
-
-    suspend fun release(connection: Connection) {
-        if (!failed) connection.release(sql, statement)
-    }
-}
-
-/** Opens a cursor on this select, which the transaction releases, after releasing the finished ones it holds. */
-context(scope: ReadScope)
-private suspend fun Fragment.open(): Cursor {
-    val cursors = scope.cursors ?: mutableListOf<Cursor>().also { scope.cursors = it }
-    for (cursor in cursors) if (cursor.finished) cursor.release(scope.connection)
-    cursors.removeAll { it.finished }
-    val statement = scope.connection.acquire(sql)
-    try {
-        statement.bind(params)
-    } catch (e: Throwable) {
-        statement.close()
-        throw e
-    }
-    return Cursor(sql, statement).also { cursors += it }
 }

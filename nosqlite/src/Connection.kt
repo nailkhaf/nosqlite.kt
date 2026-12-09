@@ -16,27 +16,20 @@ internal class Connection(private val sqlite: SQLiteConnection) {
      * of the cache, so a nested call with the same SQL gets its own; one whose block throws is closed, not reused.
      */
     suspend fun <R> statement(sql: String, block: suspend (SQLiteStatement) -> R): R {
-        val statement = acquire(sql)
+        currentCoroutineContext().ensureActive()
+        val statement = statements.take(sql) ?: sqlite.prepare(sql)
         val result = try {
             block(statement)
         } catch (e: Throwable) {
             statement.close()
             throw e
         }
-        release(sql, statement)
+        statements.put(sql, statement)
         return result
     }
 
-    /** A prepared statement for [sql], out of the cache until [release] hands it back or the caller closes it. */
-    suspend fun acquire(sql: String): SQLiteStatement {
-        currentCoroutineContext().ensureActive()
-        return statements.take(sql) ?: sqlite.prepare(sql)
-    }
-
-    /** Resets [statement] and caches it for the next [acquire] of [sql]. */
-    suspend fun release(sql: String, statement: SQLiteStatement) {
-        statements.put(sql, statement)
-    }
+    /** A new statement for [sql] that is not cached: the caller closes it. */
+    fun prepare(sql: String): SQLiteStatement = sqlite.prepare(sql)
 
     fun inTransaction(): Boolean = sqlite.inTransaction()
 
