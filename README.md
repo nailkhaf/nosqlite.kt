@@ -220,7 +220,8 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 
 Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
 and `forEach<T>(query) { action }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
-block takes `where`, `orderBy` and `offset` but not `limit`. The query builder sets each part at most once:
+block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
+`and`; `orderBy`, `limit` and `offset` are set at most once:
 
 ```kotlin
 Users.list<User> {
@@ -252,8 +253,9 @@ where {
 ```
 
 A `where`, `count` or `exists` block that writes no condition matches every document. In `update`, `delete` and a
-partial index it is an error, so a block whose `if`s are all false never updates or deletes everything. A condition
-kept in a `val` and used nowhere still applies.
+partial index it is an error, so a block whose `if`s are all false never updates or deletes everything. To update or
+delete every document on purpose, go through the built-in `id` index: `Users.byId().update(value)` and
+`Users.byId().delete()`. A condition kept in a `val` and used nowhere still applies.
 
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern (`"title" like "%milk%"`,

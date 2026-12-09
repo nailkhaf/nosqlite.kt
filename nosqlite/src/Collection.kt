@@ -152,7 +152,7 @@ public suspend fun <T> Collection.update(
     value: T,
     merge: Boolean = true,
     condition: Condition,
-): Int = update(serializer, value, merge, where(condition))
+): Int = update(serializer, value, merge, where(condition, "to update every document, use byId().update(value)"))
 
 context(_: WriteScope)
 internal suspend fun <T> Collection.update(
@@ -202,7 +202,8 @@ public suspend fun upsert(collection: String, document: JsonObject, merge: Boole
  * no condition is an error, so it never deletes every document.
  */
 context(_: WriteScope)
-public suspend fun Collection.delete(condition: Condition): Int = delete(where(condition))
+public suspend fun Collection.delete(condition: Condition): Int =
+    delete(where(condition, "to delete every document, use byId().delete()"))
 
 context(_: WriteScope)
 internal suspend fun Collection.delete(condition: Where?): Int {
