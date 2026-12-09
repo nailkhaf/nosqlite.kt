@@ -9,7 +9,24 @@ import kotlin.coroutines.CoroutineContext
  * Inside `read { }` or `write { }`: documents can be read.
  * A read transaction sees one snapshot. It never nests: a read inside any transaction runs in that transaction.
  */
-public open class ReadScope internal constructor(internal val connection: Connection, internal val pool: ConnectionPool)
+public open class ReadScope internal constructor(
+    internal val connection: Connection,
+    internal val pool: ConnectionPool,
+) {
+    /** Whether this transaction is over, so its sequences and streams can't be read any more. */
+    internal var ended: Boolean = false
+        private set
+
+    /** The open cursors of the sequences made in this transaction; null until the first one. */
+    internal var cursors: MutableList<Cursor>? = null
+
+    /** Marks the transaction over and hands back the statements of its cursors, read to the end or not. */
+    internal suspend fun end() {
+        ended = true
+        val cursors = cursors ?: return
+        withContext(NonCancellable) { for (cursor in cursors) cursor.release(connection) }
+    }
+}
 
 /**
  * Inside `write { }`: documents can also be inserted, updated and deleted.
@@ -131,8 +148,17 @@ private suspend fun activeScope(pool: ConnectionPool): ReadScope? {
     return active
 }
 
+/** Whether the current coroutine runs in this transaction, or in a write nested in it, and it is not over. */
+internal suspend fun ReadScope.isCurrent(): Boolean =
+    !ended && currentCoroutineContext()[ActiveScope]?.scope?.connection === connection
+
+// The scope ends before the commit or rollback, so no cursor is left open on the connection.
 private suspend fun <S : ReadScope, R> withScope(scope: S, block: suspend context(S) () -> R): R =
-    withContext(ActiveScope(scope)) { context(scope) { block() } }
+    try {
+        withContext(ActiveScope(scope)) { context(scope) { block() } }
+    } finally {
+        scope.end()
+    }
 
 private class ActiveScope(val scope: ReadScope) : CoroutineContext.Element {
     override val key: CoroutineContext.Key<*> get() = Key

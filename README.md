@@ -16,7 +16,7 @@ is addressed by its `id`.
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
 - Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id
-- Streaming with an open cursor (`useSequence`)
+- Reading one row at a time from an open cursor (`sequence`, `stream`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
 
@@ -96,7 +96,7 @@ db.read {
     }
     val count: Long = Users.count { "age" gte 18 }
     val hasAdults: Boolean = Users.exists { "age" gte 18 }
-    Users.useSequence<User> { users -> users.forEach(::println) }
+    Users.sequence<User>().forEach(::println)
 }
 
 with(db) {
@@ -146,8 +146,8 @@ declared. Calling an index looks documents up by its leading fields (`Uuid` valu
 missing field), or with no values (`Tasks.byDone()`, `Users.byId()`) matches every indexed document. Reads without
 `orderBy` follow the index's remaining keys (or their reverse with `reversed = true`) without a temp B-tree. It finds
 any number: `list<T> { }`, `count { condition }`, `exists { condition }`, `update(value)` and `delete()` return the
-documents, how many there were, or whether any matched, and `useSequence<T> { }` and `observe<T> { }` stream or
-observe them, as on a collection.
+documents, how many there were, or whether any matched, and `sequence<T> { }`, `stream<T> { }` and `observe<T> { }`
+stream or observe them, as on a collection.
 
 ### Ids
 
@@ -218,9 +218,9 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 
 ### Reads and queries
 
-Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
-and `useSequence<T>(query) { }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
-block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
+Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`,
+`sequence<T> { }` and `stream<T> { }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so
+its block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
 `and`; `orderBy`, `limit`, `offset` and `select` are set at most once:
 
 ```kotlin
@@ -284,7 +284,7 @@ types `isIn` takes:
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
 still reads the stored document. A selected field a document doesn't have is left out, so the class default applies;
 a stored `null` stays `null`.
-`select` works in every read that takes a query: `list`, `firstOrNull`, `useSequence` and `observe`.
+`select` works in every read that takes a query: `list`, `firstOrNull`, `sequence`, `stream` and `observe`.
 
 `select<T>()` takes the fields from a class instead: one field per property, under its serial name and its
 `@JsonNames` alternatives. Each field is read whole, so a property that is a class, a map or a list gets all of it:
@@ -314,18 +314,31 @@ For large lists, prefer keyset pagination over `offset`:
 `Users.byName("Lovelace").list<User> { where { "name.first" gt "Ada" } }` seeks both columns of a
 composite index.
 
-`useSequence` hands its block a `Sequence` that reads one row at a time from an open cursor, so a large result never
-sits in memory, and the block can run other queries in that same transaction between rows. Sequence operators work
-as usual: `chunked(100)` batches, and `take(10)` or a `break` stops reading the rest. The sequence can be walked
-once, and only inside the block:
+`sequence` returns a `Sequence` that reads one row at a time from an open cursor, so a large result never sits in
+memory, and other queries can run in the same transaction between rows. Sequence operators work as usual:
+`chunked(100)` batches, and `take(10)` or a `break` stops reading the rest. A `for` loop over it can call suspend
+functions:
 
 ```kotlin
 db.read {
-    Users.useSequence<User>({ where { "age" gte 18 } }) { adults ->
-        for (batch in adults.chunked(100)) upload(batch) // your own function, called with 100 users at a time
-    }
+    val firstEmails = Users.sequence<User> { where { "age" gte 18 } }.map { it.email }.take(10).toList()
+    for (batch in Users.sequence<User>().chunked(100)) upload(batch) // your own suspend function
 }
 ```
+
+`stream` returns the same rows as a cold `Flow`, for when the operators themselves have to suspend:
+
+```kotlin
+db.read {
+    Users.stream<User> { where { "age" gte 18 } }
+        .map { user -> enrich(user) } // your own suspend function
+        .collect { upload(it) }
+}
+```
+
+Both work only inside the `read { }` or `write { }` that made them, and fail when used after it. A sequence is walked
+once; a stream runs its query again on every collection, in the coroutine of its transaction, so `flowOn` and
+`buffer` don't fit it. A sequence's cursor stays open until the sequence is read to the end or the transaction ends.
 
 ### Observing
 
