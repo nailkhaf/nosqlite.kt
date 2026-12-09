@@ -168,6 +168,7 @@ throws `NoSqliteException.InvalidId`. A second document with the same id throws 
 Inside `db.write { }`:
 
 - `insert(value)` adds a document. It must encode to a JSON object whose `id` is `Uuid.toString()`.
+  `insert(listOf(a, b))` adds each in order and stops at the first that throws; uncaught, that rolls the write back.
 - `update(value) { condition }` applies the value to every match as a JSON merge patch: its fields replace theirs,
   a `null` removes one, and fields it doesn't have are kept. `update(value, merge = false) { condition }` stores the
   value as the whole document of every match instead; the value must carry each match's id, since an id is immutable.
@@ -217,9 +218,10 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 
 ### Reads and queries
 
-Inside `db.read { }` or a write: `list<T> { }`, `count { condition }`, `exists { condition }` and
-`forEach<T>(query) { action }`. A read sees one snapshot. Each `where { }` in a query adds its conditions with `and`;
-`orderBy`, `limit` and `offset` are set at most once:
+Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
+and `forEach<T>(query) { action }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
+block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
+`and`; `orderBy`, `limit` and `offset` are set at most once:
 
 ```kotlin
 Users.list<User> {

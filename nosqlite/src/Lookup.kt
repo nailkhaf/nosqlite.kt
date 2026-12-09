@@ -80,6 +80,16 @@ context(_: ReadScope)
 public suspend fun <T> Lookup.Many.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
     collection.list(serializer, withCondition(query(query)))
 
+/** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Lookup.Many.firstOrNull(noinline query: QueryBlock = {}): T? =
+    firstOrNull(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Lookup.Many.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
+    collection.list(serializer, withCondition(firstQuery(query))).firstOrNull()
+
 /**
  * [query] restricted to the documents found, defaulting `orderBy` to the index's remaining keys (or their reverse)
  * when none is set. Dropping the matched prefix keys lets SQLite walk the expression index without a temp B-tree.

@@ -82,3 +82,9 @@ public class OrderScope internal constructor() {
 }
 
 internal fun query(block: QueryBlock): Query = QueryScope().apply(block).build()
+
+/** [block] limited to its first document; a `limit` in it fails as set twice. */
+internal fun firstQuery(block: QueryBlock): Query = query {
+    limit(1)
+    block()
+}

@@ -55,6 +55,28 @@ internal class StorageTest {
     }
 
     @Test
+    fun `insert of a list inserts every document in order`() = runTest {
+        val db = NoSqlite { +Users }
+
+        db.write {
+            Users.insert(listOf(ada, alan))
+            Users.insert(emptyList<JsonObject>())
+        }
+
+        assertEquals(listOf(ada, alan), db.read { Users.list<JsonObject>() })
+    }
+
+    @Test
+    fun `insert of a list is all or nothing within its write`() = runTest {
+        val db = NoSqlite { +Users }
+        db.write { Users.insert(ada) }
+
+        assertFailsWith<NoSqliteException.DuplicateId> { db.write { Users.insert(listOf(alan, ada)) } }
+
+        assertEquals(listOf(ada), db.read { Users.list<JsonObject>() })
+    }
+
+    @Test
     fun `list returns the inserted documents`() = runTest {
         val db = NoSqlite { +Users }
         db.write {

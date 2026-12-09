@@ -79,6 +79,19 @@ public suspend fun <T> Collection.insert(serializer: KSerializer<T>, value: T) {
     changed()
 }
 
+/**
+ * Inserts each of [values] as a new document, in order, and stops at the first that throws. Uncaught, that rolls the
+ * write back, so none of them stays.
+ */
+context(_: WriteScope)
+public suspend inline fun <reified T> Collection.insert(values: Iterable<T>): Unit = insert(serializer<T>(), values)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: WriteScope)
+public suspend fun <T> Collection.insert(serializer: KSerializer<T>, values: Iterable<T>) {
+    for (value in values) insert(serializer, value)
+}
+
 /** The documents [query] selects, as [T]; without one, every document in an unspecified order. */
 context(_: ReadScope)
 public suspend inline fun <reified T> Collection.list(noinline query: QueryBlock = {}): List<T> =
@@ -88,6 +101,16 @@ public suspend inline fun <reified T> Collection.list(noinline query: QueryBlock
 context(_: ReadScope)
 public suspend fun <T> Collection.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
     list(serializer, query(query))
+
+/** The first document [query] selects, as [T], or null when it selects none. [query] cannot set a `limit`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Collection.firstOrNull(noinline query: QueryBlock = {}): T? =
+    firstOrNull(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Collection.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
+    list(serializer, firstQuery(query)).firstOrNull()
 
 context(_: ReadScope)
 internal suspend fun <T> Collection.list(serializer: KSerializer<T>, query: Query): List<T> =

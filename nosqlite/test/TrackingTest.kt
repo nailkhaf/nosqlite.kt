@@ -108,6 +108,15 @@ internal class TrackingTest {
     }
 
     @Test
+    fun `insert of a list records each new document`() = runTest {
+        val db = database()
+
+        db.write { Contacts.insert(listOf(ada, alan)) }
+
+        assertEquals(listOf(inserted(ada), inserted(alan)), changes(db))
+    }
+
+    @Test
     fun `upsert records an insert and a merge`() = runTest {
         val db = database()
         val older = ada.copy(age = 37)
