@@ -68,9 +68,6 @@ internal object Queries {
     fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
         selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
 
-    // A key with a space, which no Path can name.
-    private const val MISSING = "\$.\"nsq missing\""
-
     fun selectSql(collection: String, query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
@@ -85,16 +82,28 @@ internal object Queries {
     }
 
     /**
-     * The whole document when [fields] is empty, or only [fields] of it in its shape. `json_set` creates the objects a nested field needs;
-     * a field the document doesn't have is set at a key no [Path] can name, which is then removed.
+     * The whole document when [fields] is empty, or only [fields] of it in its shape: an object of the fields, merged
+     * into `{}` as a patch. A merge patch leaves out null members, which is what a field the document doesn't have
+     * reads as, and what a stored null is.
      */
-    private fun document(fields: List<Path>): String {
-        if (fields.isEmpty()) return "json(data)"
-        val sets = fields.joinToString(", ") {
-            "CASE WHEN json_type(data, '${it.jsonPath}') IS NULL THEN '$MISSING' ELSE '${it.jsonPath}' END, " +
-                "data -> '${it.jsonPath}'"
+    private fun document(fields: List<Path>): String =
+        if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(depth = 0)})"
+
+    /**
+     * A JSON object of these fields, which share their first [depth] keys. A field selected whole covers the ones
+     * under it. A nested object is built only where the document has an object, so a missing parent is left out too.
+     */
+    private fun List<Path>.selection(depth: Int): String {
+        val members = groupBy { it.names[depth] }.map { (name, under) ->
+            val path = "$." + under.first().names.take(depth + 1).joinToString(".")
+            val value = if (under.any { it.names.size == depth + 1 }) {
+                "data -> '$path'"
+            } else {
+                "CASE WHEN json_type(data, '$path') = 'object' THEN ${under.selection(depth + 1)} END"
+            }
+            "'$name', $value"
         }
-        return "json_remove(json_set('{}', $sets), '$MISSING')"
+        return "json_object(${members.joinToString(", ")})"
     }
 
     fun count(collection: String, condition: Where?): Statement<Unit, Long> =

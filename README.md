@@ -282,8 +282,8 @@ types `isIn` takes:
 
 `select("id", "name.last")` reads only those fields of each document, in its shape
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
-still reads the stored document. A selected field a document doesn't have is left out, so the class default applies;
-a stored `null` stays `null`.
+still reads the stored document. A selected field that a document doesn't have, or stores as `null`, is left out, so
+the class default applies: give a nullable property a default, as in `val nickname: String? = null`.
 `select` works in every read that takes a query: `list`, `firstOrNull`, `sequence`, `stream` and `observe`.
 
 `select<T>()` takes the fields from a class instead: one field per property, under its serial name and its

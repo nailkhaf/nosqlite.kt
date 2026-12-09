@@ -96,7 +96,7 @@ internal class ProjectionTest {
     }
 
     @Test
-    fun `a selected field that is missing is left out and a null one stays null`() = runTest {
+    fun `a selected field that is missing or null is left out`() = runTest {
         val db = seeded()
         db.write { Profiles.insert(json("""{"id":"$alan","address":{"city":"Paris"},"nickname":null}""")) }
 
@@ -106,11 +106,35 @@ internal class ProjectionTest {
         assertEquals(
             setOf(
                 json("""{"id":"$ada","nickname":"countess","plan":"pro","address":{"zip":"N1"}}"""),
-                json("""{"id":"$alan","nickname":null}"""),
+                json("""{"id":"$alan","address":{}}"""),
             ),
             read.toSet(),
         )
         assertEquals(listOf(Nick(ada, "countess", "pro"), Nick(alan, null, "free")), nicks)
+    }
+
+    @Test
+    fun `a nested field is left out with its parent when the parent is missing or not an object`() = runTest {
+        val db = NoSqlite { +Profiles }
+        db.write {
+            Profiles.insert(json("""{"id":"$ada","address":"London","settings":null}"""))
+            Profiles.insert(json("""{"id":"$alan","address":{"city":"Paris","geo":{"lat":48.9,"lon":2.4}}}"""))
+        }
+
+        val read = db.read {
+            Profiles.list<JsonObject> {
+                select("id", "address.city", "address.geo.lat", "settings.theme", "tags.first")
+                orderBy { "id".asc }
+            }
+        }
+
+        assertEquals(
+            listOf(
+                json("""{"id":"$ada"}"""),
+                json("""{"id":"$alan","address":{"city":"Paris","geo":{"lat":48.9}}}"""),
+            ),
+            read,
+        )
     }
 
     @Test
