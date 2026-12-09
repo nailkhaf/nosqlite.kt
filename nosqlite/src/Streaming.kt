@@ -1,45 +1,36 @@
 package io.github.nailkhaf.nosqlite
 
-import androidx.sqlite.SQLiteStatement
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 
 /**
- * Runs [action] on every document [query] selects, reading one row at a time from an open cursor, so a large result
- * never sits in memory at once. [action] runs in the current transaction, one document at a time.
+ * The documents [query] selects as a cold [Flow] that reads one row at a time from an open cursor, so a large result
+ * never sits in memory at once. Each collection runs the query again, and its collector can run other queries
+ * between documents. It has to be collected inside the `read { }` or `write { }` that made it, in its coroutine, so
+ * `flowOn` and `buffer` don't fit. The cursor closes when the collection ends, early or not.
  */
 context(_: ReadScope)
-public suspend inline fun <reified T> Collection.forEach(
-    noinline query: QueryBlock = {},
-    noinline action: suspend (T) -> Unit,
-): Unit = forEach(serializer(), query, action)
+public inline fun <reified T> Collection.stream(noinline query: QueryBlock = {}): Flow<T> = stream(serializer(), query)
 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
-public suspend fun <T> Collection.forEach(
-    serializer: KSerializer<T>,
-    query: QueryBlock = {},
-    action: suspend (T) -> Unit,
-): Unit = forEach(serializer, query(query), action)
+public fun <T> Collection.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
+    stream(serializer, query(query))
 
-context(_: ReadScope)
-internal suspend fun <T> Collection.forEach(serializer: KSerializer<T>, query: Query, action: suspend (T) -> Unit) {
+context(scope: ReadScope)
+internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Flow<T> {
     val select = Queries.selectSql(name, query)
-    withConnection {
-        select.forEachRow { action(decode(name, serializer, this)) }
-    }
-}
-
-// Connection.statement keeps the statement out of the cache while the cursor is open, so the block can run queries.
-context(conn: Connection)
-private suspend fun Fragment.forEachRow(block: suspend SQLiteStatement.() -> Unit) {
-    conn.statement(sql) { statement ->
-        statement.bind(params)
-        while (statement.step()) {
-            currentCoroutineContext().ensureActive()
-            statement.block()
+    return flow {
+        check(scope.isCurrent()) { "A stream can only be collected inside the read or write that made it" }
+        // Connection.statement keeps the statement out of the cache while it is collected, so the collector can run
+        // queries, this one too, and closes it when the collection stops early.
+        mapErrors(name) {
+            scope.connection.statement(select.sql) { statement ->
+                statement.bind(select.params)
+                while (statement.step()) emit(decode(name, serializer, statement))
+            }
         }
     }
 }

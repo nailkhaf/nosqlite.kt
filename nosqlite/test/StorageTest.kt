@@ -609,7 +609,7 @@ internal class StorageTest {
     }
 
     @Test
-    fun `forEach stops at a document that does not decode`() = runTest {
+    fun `stream stops at a document that does not decode`() = runTest {
         val db = NoSqlite { +People }
         db.write { People.insert(User(uuid("ada"), "ada", 36)) }
         db.pool().writeSql {
@@ -618,7 +618,9 @@ internal class StorageTest {
         db.write { People.insert(User(uuid("alan"), "alan", 41)) }
         val seen = mutableListOf<String>()
 
-        assertFailsWith<NoSqliteException.DecodingFailed> { db.read { People.forEach<User> { seen += it.name } } }
+        assertFailsWith<NoSqliteException.DecodingFailed> {
+            db.read { People.stream<User>().collect { seen += it.name } }
+        }
 
         assertEquals(listOf("ada"), seen)
     }

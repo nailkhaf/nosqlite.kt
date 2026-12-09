@@ -1,6 +1,7 @@
 package io.github.nailkhaf.nosqlite
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -141,7 +142,7 @@ internal class ProjectionTest {
         val db = seeded()
         val streamed = mutableListOf<JsonObject>()
 
-        db.read { Profiles.forEach<JsonObject>({ select("plan") }) { streamed += it } }
+        db.read { streamed += Profiles.stream<JsonObject> { select("plan") }.toList() }
         val observed = with(db) { Profiles.observe<JsonObject> { select("plan") }.first() }
 
         assertEquals(listOf(json("""{"plan":"pro"}""")), streamed)
