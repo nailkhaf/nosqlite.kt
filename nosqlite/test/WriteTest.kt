@@ -54,7 +54,7 @@ internal class WriteTest {
             Raw.insert(buildJsonObject { put("id", uuid("b").toString()); put("done", false) })
         }
 
-        val updated = db.write { Raw.update(done) { "done".isFalse() } }
+        val updated = db.write { Raw.update(done) { "done" eq false } }
 
         assertEquals(2, updated)
         assertEquals(listOf(a, b), db.read { Raw.list<JsonObject>() })

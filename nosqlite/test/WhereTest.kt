@@ -142,9 +142,7 @@ internal class WhereTest {
         assertEquals(SqlValue.Integer(18), param { "age" eq 18 })
         assertEquals(SqlValue.Integer(Long.MAX_VALUE), param { "id" eq Long.MAX_VALUE })
         assertEquals(SqlValue.Real(1.5), param { "score" eq 1.5 })
-        assertEquals(SqlValue.Integer(1), param { "active".isTrue() }) // ->> gives booleans back as 1 and 0
-        assertEquals(SqlValue.Integer(0), param { "active".isFalse() })
-        assertEquals(SqlValue.Integer(1), param { "active" eq true })
+        assertEquals(SqlValue.Integer(1), param { "active" eq true }) // ->> gives booleans back as 1 and 0
         assertEquals(SqlValue.Integer(0), param { "active" neq false })
         assertEquals(SqlValue.Integer(1), param { "flags" contains true })
         assertEquals(SqlValue.Text(uuid("ada").toString()), param { "id" eq uuid("ada") })
@@ -232,8 +230,41 @@ internal class WhereTest {
 
     @Test
     fun `null checks render as IS NULL`() {
-        assertEquals("data ->> '$.nickname' IS NULL", where { "nickname".isNull() }.render().sql)
-        assertEquals("data ->> '$.nickname' IS NOT NULL", where { "nickname".isNotNull() }.render().sql)
+        assertEquals("data ->> '$.nickname' IS NULL", where { "nickname" eq null }.render().sql)
+        assertEquals("data ->> '$.nickname' IS NOT NULL", where { "nickname" neq null }.render().sql)
+    }
+
+    @Test
+    fun `a nullable value compares as itself or as null`() {
+        fun sql(block: Condition) = where(block).toString()
+        val noText: String? = null
+        val noInt: Int? = null
+        val noLong: Long? = null
+        val noDouble: Double? = null
+        val noBoolean: Boolean? = null
+        val noUuid: Uuid? = null
+        val text: String? = "bobby"
+        val int: Int? = 18
+        val long: Long? = 18L
+        val double: Double? = 1.5
+        val boolean: Boolean? = true
+        val id: Uuid? = uuid("ada")
+
+        for (isNull in listOf(
+            sql { "x" eq noText }, sql { "x" eq noInt }, sql { "x" eq noLong },
+            sql { "x" eq noDouble }, sql { "x" eq noBoolean }, sql { "x" eq noUuid },
+        )) assertEquals("data ->> '$.x' IS NULL", isNull)
+        for (isNotNull in listOf(
+            sql { "x" neq noText }, sql { "x" neq noInt }, sql { "x" neq noLong },
+            sql { "x" neq noDouble }, sql { "x" neq noBoolean }, sql { "x" neq noUuid },
+        )) assertEquals("data ->> '$.x' IS NOT NULL", isNotNull)
+        assertEquals("data ->> '$.x' = 'bobby'", sql { "x" eq text })
+        assertEquals("data ->> '$.x' != 'bobby'", sql { "x" neq text })
+        assertEquals("data ->> '$.x' = 18", sql { "x" eq int })
+        assertEquals("data ->> '$.x' != 18", sql { "x" neq long })
+        assertEquals("data ->> '$.x' = 1.5", sql { "x" eq double })
+        assertEquals("data ->> '$.x' != 1", sql { "x" neq boolean })
+        assertEquals("data ->> '$.x' = '${uuid("ada")}'", sql { "x" eq id })
     }
 
     @Test
@@ -363,7 +394,7 @@ internal class WhereTest {
 
     @Test
     fun `inline rendering spells values out as literals`() {
-        val condition = where { not("active".isTrue() or ("nickname" eq "o'neil")) }
+        val condition = where { not(("active" eq true) or ("nickname" eq "o'neil")) }
 
         val fragment = condition.render(inline = true)
 
@@ -384,17 +415,19 @@ internal class WhereTest {
             matching("bob", "cid") { "age" gte 18 },
             matching("ann") { "role" eq "Admin" },
             matching("bob", "cid") { "role" eq "member" },
-            matching("bob") { "active".isFalse() },
-            matching("ann", "cid") { "active".isTrue() },
             matching("bob") { "active" eq false },
             matching("ann", "cid") { "active" eq true },
             matching("bob") { "active" neq true },
             matching("ann", "cid") { "active" isIn listOf(true) },
             matching("bob") { "active" isIn listOf(false) },
-            matching { "missing".isFalse() },
+            matching { "missing" eq false },
             matching("bob") { "score" gt 1.0 },
-            matching("ann", "cid") { "nickname".isNull() },
-            matching("bob") { "nickname".isNotNull() },
+            matching("ann", "cid") { "nickname" eq null },
+            matching("bob") { "nickname" neq null },
+            matching("ann", "bob", "cid") { "missing" eq null },
+            matching { "missing" neq null },
+            matching("bob") { "nickname" eq ("bobby" as String?) },
+            matching("ann", "cid") { "nickname" eq (null as String?) },
             matching("ann", "cid") { "tags" contains "kotlin" },
             matching("cid") { ("tags" contains "kotlin") and ("age" gt 18) },
             matching("ann", "cid") { ("age" lt 18) or ("name.last" eq "Jones") },
@@ -474,7 +507,6 @@ internal class WhereTest {
                         ("score" eq 0.1) and
                         ("score" gt 0.0) and
                         ("on" eq true) and
-                        "on".isTrue() and
                         ("note" eq "kept") and
                         ("counts" contains 2) and
                         ("serials" contains Long.MAX_VALUE) and
@@ -490,7 +522,7 @@ internal class WhereTest {
                 }
             }
         }
-        val missing = db.read { Measures.list<Measure> { where { "note".isNull() and "on".isFalse() } } }
+        val missing = db.read { Measures.list<Measure> { where { "note" eq null; "on" eq false } } }
         val nan = assertFailsWith<IllegalArgumentException> { where { "score" eq Double.NaN } }
 
         assertEquals(listOf(tenth), found)

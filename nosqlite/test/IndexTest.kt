@@ -15,7 +15,7 @@ internal class IndexTest {
         val byEmail = index("email")
         val byAge = index("age")
         val byName = index("name.last", "name.first")
-        val activeNickname = index("nickname", where = { "active".isTrue() })
+        val activeNickname = index("nickname", where = { "active" eq true })
     }
 
     object Teams : Collection("teams") {
@@ -193,7 +193,7 @@ internal class IndexTest {
     @Test
     fun `a condition implying a partial index's own uses it`() = runTest {
         val db = NoSqlite { +Users }
-        val condition = where { ("nickname" eq "twin") and "active".isTrue() }.render(inline = true).sql
+        val condition = where { ("nickname" eq "twin") and ("active" eq true) }.render(inline = true).sql
 
         val plan = db.querySql("EXPLAIN QUERY PLAN SELECT rowid FROM nsq_users WHERE $condition").joinToString {
             it.last()!!
@@ -279,7 +279,7 @@ internal class IndexTest {
     fun `mixed direction indexes store DESC and preserve ASC index hashes`() = runTest {
         val mixed = object : Collection("users") {
             val byAgeAsc = index { "age".asc }
-            val byAgeNewest = index(where = { "active".isTrue() }) {
+            val byAgeNewest = index(where = { "active" eq true }) {
                 "age".asc
                 "id".desc
             }

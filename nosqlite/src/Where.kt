@@ -30,8 +30,8 @@ public annotation class QueryDsl
 
 /**
  * Builds a [Where] on fields named by their JSON keys, compared with [String], [Int], [Long], finite [Double],
- * [Boolean] (or [isTrue]/[isFalse]) and [Uuid] values. [Float] has no overload, since `toDouble()` isn't exact. Other
- * types are compared as they are stored, so an enum as its serial name:
+ * [Boolean] and [Uuid] values. [Float] has no overload, since `toDouble()` isn't exact. Other types are compared as
+ * they are stored, so an enum as its serial name. `eq null` finds a null or missing field, `neq null` a present one:
  * ```
  * "age" gte 18
  * "name.last" eq "Lovelace"
@@ -48,41 +48,47 @@ public annotation class QueryDsl
 public class WhereScope internal constructor(private val parent: WhereScope? = null) {
     private val conditions = mutableListOf<Where>()
 
-    /** The field equals [value]. */
-    public infix fun String.eq(value: String): Where = compare(this, Comparison.Eq, SqlValue.Text(value))
+    /** The field equals [value]; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: String?): Where = equal(this, value?.let(SqlValue::Text))
 
-    /** The field equals [value]. */
-    public infix fun String.eq(value: Long): Where = compare(this, Comparison.Eq, value.sqlInteger)
+    /** The field equals [value]; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: Long?): Where = equal(this, value?.sqlInteger)
 
-    /** The field equals [value]. */
-    public infix fun String.eq(value: Int): Where = compare(this, Comparison.Eq, value.toLong().sqlInteger)
+    /** The field equals [value]; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: Int?): Where = equal(this, value?.toLong()?.sqlInteger)
 
-    /** The field equals [value]. */
-    public infix fun String.eq(value: Double): Where = compare(this, Comparison.Eq, value.sqlReal)
+    /** The field equals [value]; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: Double?): Where = equal(this, value?.sqlReal)
 
-    /** The field equals [value], comparing booleans as 1 and 0. */
-    public infix fun String.eq(value: Boolean): Where = compare(this, Comparison.Eq, value.sqlInteger)
+    /** The field equals [value], comparing booleans as 1 and 0; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: Boolean?): Where = equal(this, value?.sqlInteger)
 
-    /** The field equals [value], compared as [Uuid.toString]. */
-    public infix fun String.eq(value: Uuid): Where = compare(this, Comparison.Eq, value.sqlText)
+    /** The field equals [value], compared as [Uuid.toString]; a null [value] means the field is null or missing. */
+    public infix fun String.eq(value: Uuid?): Where = equal(this, value?.sqlText)
 
-    /** The field is present and not [value]. */
-    public infix fun String.neq(value: String): Where = compare(this, Comparison.Neq, SqlValue.Text(value))
+    /** The field is null or missing: `"deletedAt" eq null`. */
+    public infix fun String.eq(@Suppress("unused") value: Nothing?): Where = equal(this, null)
 
-    /** The field is present and not [value]. */
-    public infix fun String.neq(value: Long): Where = compare(this, Comparison.Neq, value.sqlInteger)
+    /** The field is present and not [value]; a null [value] means present and not null. */
+    public infix fun String.neq(value: String?): Where = notEqual(this, value?.let(SqlValue::Text))
 
-    /** The field is present and not [value]. */
-    public infix fun String.neq(value: Int): Where = compare(this, Comparison.Neq, value.toLong().sqlInteger)
+    /** The field is present and not [value]; a null [value] means present and not null. */
+    public infix fun String.neq(value: Long?): Where = notEqual(this, value?.sqlInteger)
 
-    /** The field is present and not [value]. */
-    public infix fun String.neq(value: Double): Where = compare(this, Comparison.Neq, value.sqlReal)
+    /** The field is present and not [value]; a null [value] means present and not null. */
+    public infix fun String.neq(value: Int?): Where = notEqual(this, value?.toLong()?.sqlInteger)
 
-    /** The field is present and not [value], comparing booleans as 1 and 0. */
-    public infix fun String.neq(value: Boolean): Where = compare(this, Comparison.Neq, value.sqlInteger)
+    /** The field is present and not [value]; a null [value] means present and not null. */
+    public infix fun String.neq(value: Double?): Where = notEqual(this, value?.sqlReal)
 
-    /** The field is present and not [value], compared as [Uuid.toString]. */
-    public infix fun String.neq(value: Uuid): Where = compare(this, Comparison.Neq, value.sqlText)
+    /** The field is present and not [value] (booleans as 1 and 0); a null [value] means present and not null. */
+    public infix fun String.neq(value: Boolean?): Where = notEqual(this, value?.sqlInteger)
+
+    /** The field is present and not [value], compared as [Uuid.toString]; a null [value] means present and not null. */
+    public infix fun String.neq(value: Uuid?): Where = notEqual(this, value?.sqlText)
+
+    /** The field is present and not null: `"deletedAt" neq null`. */
+    public infix fun String.neq(@Suppress("unused") value: Nothing?): Where = notEqual(this, null)
 
     /** The field is greater than [value]. */
     public infix fun String.gt(value: String): Where = compare(this, Comparison.Gt, SqlValue.Text(value))
@@ -240,18 +246,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The text field matches [pattern]: `%` is any run of characters, `_` any one; ASCII letters ignore case. */
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
 
-    /** The field is `true`; `->>` gives booleans back as 1 and 0. */
-    public fun String.isTrue(): Where = compare(this, Comparison.Eq, SqlValue.Integer(1))
-
-    /** The field is `false`; a null or missing field is neither true nor false. */
-    public fun String.isFalse(): Where = compare(this, Comparison.Eq, SqlValue.Integer(0))
-
-    /** The field is null or missing. */
-    public fun String.isNull(): Where = add(Where.IsNull(Path(this)))
-
-    /** The field is present and not null. */
-    public fun String.isNotNull(): Where = add(Where.IsNotNull(Path(this)))
-
     /** Both conditions hold. */
     public infix fun Where.and(other: Where): Where = combine(this, other, Where::And)
 
@@ -294,6 +288,12 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
 
     private fun compare(field: String, comparison: Comparison, value: SqlValue): Where =
         add(Where.Compare(Path(field), comparison, value))
+
+    private fun equal(field: String, value: SqlValue?): Where =
+        if (value == null) add(Where.IsNull(Path(field))) else compare(field, Comparison.Eq, value)
+
+    private fun notEqual(field: String, value: SqlValue?): Where =
+        if (value == null) add(Where.IsNotNull(Path(field))) else compare(field, Comparison.Neq, value)
 
     private fun oneOf(field: String, values: List<SqlValue>): Where = add(Where.In(Path(field), values))
 
