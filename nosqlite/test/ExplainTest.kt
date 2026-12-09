@@ -82,13 +82,35 @@ internal class ExplainTest {
             for (plan in listOf(
                 Cards.byDeckDue("deck-1").explain(),
                 Cards.byDeckDue("deck-1").explain { where { "due" gt 5 }; limit(3) },
-                Cards.byDue(reversed = true).explain(),
             )) {
                 assertFalse(plan.scansTable, "$plan")
                 assertFalse(plan.sorts, "$plan")
             }
             assertTrue(Cards.byDeckDue.name in Cards.byDeckDue("deck-1").explain().toString())
         }
+    }
+
+    @Test
+    fun `reading everything in an index's order scans through the index without sorting`() = runTest {
+        val db = database()
+
+        db.read {
+            for (plan in listOf(Cards.byDue(reversed = true).explain(), Cards.explain { orderBy { "due".asc } })) {
+                assertEquals(listOf("SCAN nsq_cards USING INDEX ${Cards.byDue.name}"), plan.steps)
+                assertTrue(plan.scansTable, "$plan")
+                assertFalse(plan.sorts, "$plan")
+            }
+        }
+    }
+
+    @Test
+    fun `a lookup whose condition misses its index scans through the index`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.byDue().explain { where { "dueAt" lt 10 } } }
+
+        assertTrue(plan.scansTable, "$plan")
+        assertFalse(plan.sorts, "$plan")
     }
 
     @Test

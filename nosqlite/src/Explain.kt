@@ -8,8 +8,14 @@ package io.github.nailkhaf.nosqlite
  * ```
  */
 public class QueryPlan internal constructor(public val steps: List<String>, table: String) {
-    /** Whether a step reads every row of the collection's table without an index, such as `SCAN nsq_cards`. */
-    public val scansTable: Boolean = steps.any { it == "SCAN $table" || it == "SCAN TABLE $table" }
+    /**
+     * Whether a step walks every document instead of seeking the ones that match: with no index (`SCAN nsq_cards`),
+     * or through the whole of one (`SCAN nsq_cards USING INDEX ...`), as a read of everything in an index's order
+     * does by design.
+     */
+    public val scansTable: Boolean = steps.any { step ->
+        listOf("SCAN $table", "SCAN TABLE $table").any { step == it || step.startsWith("$it ") }
+    }
 
     /** Whether SQLite sorts the rows itself for `orderBy` instead of reading an index in order. */
     public val sorts: Boolean = steps.any { "TEMP B-TREE" in it && "ORDER BY" in it }

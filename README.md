@@ -315,8 +315,9 @@ db.read {
 ### Checking a query plan
 
 `explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
-`scansTable` says whether it reads every row of the collection without an index, and `sorts` whether it sorts the
-rows itself for `orderBy`. It works on a collection and on a lookup, and fits in tests:
+`scansTable` says whether it walks every document instead of seeking the ones that match, with no index or through
+the whole of one, and `sorts` whether it sorts the rows itself for `orderBy`. It works on a collection and on a
+lookup, and fits in tests:
 
 ```kotlin
 db.read {
