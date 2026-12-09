@@ -1,6 +1,11 @@
 package io.github.nailkhaf.nosqlite
 
-/** A sort key: a field and its direction. */
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.json.JsonNames
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.serializer
+
 /** A sort key. [nullsFirst] defaults to SQLite's own placement: first ascending, last descending. */
 internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Boolean = !descending) {
     /** Whether [nullsFirst] differs from SQLite's own placement, so the SQL must spell it out. */
@@ -48,15 +53,32 @@ public class QueryScope internal constructor() {
     private var limit: Int? = null
     private var offset: Int? = null
     private var fields: List<Path>? = null
+    private var selected = false
 
     /**
      * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
      * `{"id": …, "name": {"last": …}}`. A field a document doesn't have is left out, so the type's default applies.
      */
     public fun select(vararg fields: String) {
-        check(this.fields == null) { "select is already set" }
         require(fields.isNotEmpty()) { "select needs at least one field" }
-        this.fields = fields.map(::Path)
+        select(fields.map(::Path))
+    }
+
+    /**
+     * Reads only the fields [T] declares: each property as one whole field, under its serial name and its
+     * `@JsonNames` alternatives. A property that is a class, a map or a list reads all of that field.
+     * `select<JsonObject>()` reads the whole document; any other type without properties, such as `String` or a
+     * `Map`, fails.
+     */
+    public inline fun <reified T> select(): Unit = select(serializer<T>().descriptor)
+
+    /** As the reified overload, with the [descriptor] of the type's serializer. */
+    public fun select(descriptor: SerialDescriptor): Unit = select(descriptor.fields())
+
+    private fun select(fields: List<Path>?) {
+        check(!selected) { "select is already set" }
+        selected = true
+        this.fields = fields
     }
 
     /**
@@ -110,6 +132,25 @@ public class OrderScope internal constructor() {
 
     private fun add(order: Order) {
         keys += order
+    }
+}
+
+/**
+ * The fields a type with this descriptor reads, one per property and per `@JsonNames` alternative, or null for the
+ * whole document, which only [JsonObject] reads.
+ */
+private fun SerialDescriptor.fields(): List<Path>? {
+    if (this == JsonObject.serializer().descriptor) return null
+    require(kind == StructureKind.CLASS && !isInline && elementsCount > 0) {
+        "select<T>() needs a class with properties, which $serialName is not: name the fields, as in select(\"id\")"
+    }
+    val names = (0 until elementsCount).flatMap { index ->
+        val alternatives = getElementAnnotations(index).filterIsInstance<JsonNames>().flatMap { it.names.asList() }
+        listOf(getElementName(index)) + alternatives
+    }
+    return names.map { name ->
+        require('.' !in name) { "Invalid field '$name': keys must be identifiers" }
+        Path(name)
     }
 }
 
