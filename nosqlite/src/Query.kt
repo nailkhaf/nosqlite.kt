@@ -56,8 +56,8 @@ public class QueryScope internal constructor() {
 
     /**
      * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
-     * `{"id": …, "name": {"last": …}}`. A field a document doesn't have is left out, so the type's default applies.
-     * Every `select` in a query adds its fields; a query that selects none reads the whole document.
+     * `{"id": …, "name": {"last": …}}`. A field a document doesn't have or holds as null is left out, so the type's
+     * default applies. Every `select` in a query adds its fields; a query that selects none reads the whole document.
      */
     public fun select(vararg fields: String) {
         this.fields += fields.map(::Path)
