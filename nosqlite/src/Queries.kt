@@ -68,9 +68,6 @@ internal object Queries {
     fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
         selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
 
-    // A key with a space, which no Path can name.
-    private const val MISSING = "\$.\"nsq missing\""
-
     fun selectSql(collection: String, query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
@@ -85,16 +82,33 @@ internal object Queries {
     }
 
     /**
-     * The whole document, or only [fields] of it in its shape. `json_set` creates the objects a nested field needs;
-     * a field the document doesn't have is set at a key no [Path] can name, which is then removed.
+     * The whole document when [fields] is empty, or only [fields] of it in its shape: an object of the fields, merged
+     * into `{}` as a patch. A merge patch leaves out null members, which is what a field the document doesn't have
+     * reads as, and what a stored null is.
      */
-    private fun document(fields: List<Path>?): String {
-        if (fields == null) return "json(data)"
-        val sets = fields.joinToString(", ") {
-            "CASE WHEN json_type(data, '${it.jsonPath}') IS NULL THEN '$MISSING' ELSE '${it.jsonPath}' END, " +
-                "data -> '${it.jsonPath}'"
+    private fun document(fields: List<Field>): String =
+        if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(parent = "$")})"
+
+    /**
+     * A JSON object of these fields, read from under the JSON path [parent]. Fields of one name are one member: all
+     * of the field when any of them is, otherwise an object of what they select inside it, built only where the
+     * document has an object, so a missing parent is left out too. Alternative keys are tried in order.
+     */
+    private fun List<Field>.selection(parent: String): String {
+        val members = groupBy { it.name }.map { (name, same) ->
+            val whole = same.any { it.fields.isEmpty() }
+            val inside = same.flatMap { it.fields }
+            val values = (listOf(name) + same.flatMap { it.alternatives }).distinct().map { key ->
+                val path = "$parent.$key"
+                if (whole) {
+                    "data -> '$path'"
+                } else {
+                    "CASE WHEN json_type(data, '$path') = 'object' THEN ${inside.selection(path)} END"
+                }
+            }
+            "'$name', ${values.singleOrNull() ?: "coalesce(${values.joinToString(", ")})"}"
         }
-        return "json_remove(json_set('{}', $sets), '$MISSING')"
+        return "json_object(${members.joinToString(", ")})"
     }
 
     fun count(collection: String, condition: Where?): Statement<Unit, Long> =
