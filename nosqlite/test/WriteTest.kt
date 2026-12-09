@@ -109,7 +109,11 @@ internal class WriteTest {
             },
         )
 
-        assertEquals(List(3) { "This block needs at least one condition" }, errors.map { it.message })
+        assertEquals(
+            List(2) { "This block needs at least one condition; to delete every document, use byId().delete()" } +
+                "This block needs at least one condition; to update every document, use byId().update(value)",
+            errors.map { it.message },
+        )
         assertEquals(listOf(ann, bob, cid), db.users())
     }
 

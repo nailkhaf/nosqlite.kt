@@ -26,7 +26,8 @@ internal data class Query(
 )
 
 /**
- * Builds a query: which documents, in what order, and which page. Each part is set at most once:
+ * Builds a query: which documents, in what order, and which page. Each `where` adds its conditions with `and`; the
+ * other parts are set at most once:
  * ```
  * Users.list<User> {
  *     where { "age" gte 18 }
@@ -42,7 +43,6 @@ internal data class Query(
  */
 @QueryDsl
 public class QueryScope internal constructor() {
-    private var hasWhere = false
     private var condition: Where? = null
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
@@ -59,11 +59,12 @@ public class QueryScope internal constructor() {
         this.fields = fields.map(::Path)
     }
 
-    /** Which documents match every condition written in [condition]; a block that writes none matches all. */
+    /**
+     * Which documents match every condition written in [condition], and those of any other `where` in this query; a
+     * block that writes none adds nothing.
+     */
     public fun where(condition: Condition) {
-        check(!hasWhere) { "where is already set" }
-        hasWhere = true
-        this.condition = whereOrNull(condition)
+        this.condition = combine(this.condition, whereOrNull(condition))
     }
 
     /** Sort keys in order, each a field followed by `.asc` or `.desc`. */

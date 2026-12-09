@@ -256,16 +256,24 @@ internal class QueryTest {
     @Test
     fun `each part of a query is set once`() {
         val messages = listOf<QueryScope.() -> Unit>(
-            { where { "age" gt 1 }; where { "age" lt 9 } },
             { orderBy { "age".asc }; orderBy { "age".desc } },
             { limit(1); limit(2) },
             { offset(1); offset(2) },
         ).map { assertFailsWith<IllegalStateException> { query(it) }.message }
 
         assertEquals(
-            listOf("where is already set", "orderBy is already set", "limit is already set", "offset is already set"),
+            listOf("orderBy is already set", "limit is already set", "offset is already set"),
             messages,
         )
+    }
+
+    @Test
+    fun `each where adds its conditions with and`() {
+        val oneBlock = query { where { "age" gt 1; "age" lt 9 } }
+        val twoBlocks = query { where { "age" gt 1 }; where { }; where { "age" lt 9 } }
+
+        assertEquals(oneBlock.condition.toString(), twoBlocks.condition.toString())
+        assertEquals(null, query { where { }; where { } }.condition)
     }
 
     @Test
@@ -291,7 +299,6 @@ internal class QueryTest {
             assertEquals(2, Users.byAge(36).count { })
         }
         assertEquals(null, query { where { } }.condition)
-        assertFailsWith<IllegalStateException> { query { where { }; where { "age" gt 1 } } }
     }
 
     @Test
