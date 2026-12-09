@@ -334,17 +334,18 @@ its query again on every collection, in the coroutine of its transaction, so `fl
 ### Checking a query plan
 
 `explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
-`scansTable` says whether it walks every document instead of seeking the ones that match, with no index or through
-the whole of one, and `sorts` whether it sorts the rows itself for `orderBy`. It works on a collection and on a
-lookup, and fits in tests:
+`seeks(index, keys)` says whether it seeks that index by exactly those leading keys, `scansTable` whether it walks
+every document instead of seeking the ones that match, with no index or through the whole of one, and `sorts`
+whether it sorts the rows itself for `orderBy`. It works on a collection and on a lookup, and fits in tests:
 
 ```kotlin
 db.read {
-    val plan = Cards.explain { where { "due" lt dayEnd }; orderBy { "due".asc } }
-    println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr><?)
-    assertFalse(plan.scansTable)
+    val plan = Cards.explain { where { ("deck" eq deck) and ("due" lt dayEnd) }; orderBy { "due".asc } }
+    println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
+    assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))
     assertFalse(plan.sorts)
-    assertTrue(Cards.explain { where { "dueAt" lt dayEnd } }.scansTable) // no index on a misspelled field
+    val misspelled = Cards.explain { where { ("deck" eq deck) and ("dueAt" lt dayEnd) } }
+    assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due")) // sought by "deck" only
 }
 ```
 

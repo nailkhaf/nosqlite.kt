@@ -43,7 +43,7 @@ internal class ExplainTest {
         val plan = db.read { Cards.explain { where { "due" lt 10 } } }
 
         assertFalse(plan.scansTable, "$plan")
-        assertTrue(plan.steps.single().startsWith("SEARCH nsq_cards USING INDEX ${Cards.byDue.name} "), "$plan")
+        assertTrue(plan.seeks(Cards.byDue, "due"), "$plan")
     }
 
     @Test
@@ -57,10 +57,42 @@ internal class ExplainTest {
     fun `equality on a composite index's first key and a range on the next seek both`() = runTest {
         val db = database()
 
-        val plan = db.read { Cards.explain { where { "deck" eq "deck-1"; "due" lt 10 } } }
+        val plan = db.read { Cards.explain { where { ("deck" eq "deck-1") and ("due" lt 10) } } }
 
         assertFalse(plan.scansTable, "$plan")
-        assertTrue(Cards.byDeckDue.name in plan.toString(), "$plan")
+        assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"), "$plan")
+        assertFalse(plan.seeks(Cards.byDeckDue, "deck"), "$plan")
+        assertFalse(plan.seeks(Cards.byDue, "due"), "$plan")
+    }
+
+    @Test
+    fun `seeks is false for a misspelled second key that still seeks the first`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.explain { where { ("deck" eq "deck-1") and ("dueAt" lt 10) } } }
+
+        assertFalse(plan.scansTable, "$plan")
+        assertTrue(plan.seeks(Cards.byDeckDue, "deck"), "$plan")
+        assertFalse(plan.seeks(Cards.byDeckDue, "deck", "due"), "$plan")
+    }
+
+    @Test
+    fun `a range with two bounds seeks one key`() = runTest {
+        val db = database()
+
+        val plan = db.read { Cards.explain { where { ("deck" eq "deck-1") and ("due" gt 3) and ("due" lte 9) } } }
+
+        assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"), "$plan")
+    }
+
+    @Test
+    fun `seeks is false for a scan`() = runTest {
+        val db = database()
+
+        db.read {
+            assertFalse(Cards.explain { where { "note" eq "x" } }.seeks(Cards.byDue, "due"))
+            assertFalse(Cards.explain { orderBy { "due".asc } }.seeks(Cards.byDue, "due"))
+        }
     }
 
     @Test
@@ -86,7 +118,7 @@ internal class ExplainTest {
                 assertFalse(plan.scansTable, "$plan")
                 assertFalse(plan.sorts, "$plan")
             }
-            assertTrue(Cards.byDeckDue.name in Cards.byDeckDue("deck-1").explain().toString())
+            assertTrue(Cards.byDeckDue("deck-1").explain().seeks(Cards.byDeckDue, "deck"))
         }
     }
 
@@ -119,8 +151,7 @@ internal class ExplainTest {
 
         val plan = db.read { Cards.byDraftDue().explain { where { "due" lt 10 } } }
 
-        assertFalse(plan.scansTable, "$plan")
-        assertTrue(Cards.byDraftDue.name in plan.toString(), "$plan")
+        assertTrue(plan.seeks(Cards.byDraftDue, "due"), "$plan")
     }
 
     @Test
