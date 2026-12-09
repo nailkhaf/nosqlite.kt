@@ -221,7 +221,7 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
 and `forEach<T>(query) { action }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
 block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
-`and`; `orderBy`, `limit`, `offset` and `select` are set at most once:
+`and` and each `select` adds its fields; `orderBy`, `limit` and `offset` are set at most once:
 
 ```kotlin
 Users.list<User> {
@@ -297,8 +297,8 @@ Users.list<Contact> { select<Contact>() }  // the same as select("id", "name")
 ```
 
 It pays off for a small class over large documents; a class that declares most of the document reads faster without
-`select`. `select<JsonObject>()` reads the whole document. Any other type without properties, such as `String`, a
-`Map` or a sealed class, fails: name the fields with `select("…")` instead.
+`select`. `select<JsonObject>()` adds no field, so alone it reads the whole document. Any other type without
+properties, such as `String`, a `Map` or a sealed class, fails: name the fields with `select("…")` instead.
 
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An

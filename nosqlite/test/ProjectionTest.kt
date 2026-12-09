@@ -125,20 +125,19 @@ internal class ProjectionTest {
     }
 
     @Test
-    fun `select is set once and names at least one valid field`() {
+    fun `every select in a query adds its fields`() = runTest {
+        val db = seeded()
+
         assertEquals(
-            "select is already set",
-            assertFailsWith<IllegalStateException> { query { select("id"); select("plan") } }.message,
+            listOf("id", "address.city", "id", "plan"),
+            query { select("id", "address.city"); select<Summary>(); select("plan") }.fields.map { it.field },
         )
         assertEquals(
-            "select needs at least one field",
-            assertFailsWith<IllegalArgumentException> { query { select(*emptyArray<String>()) } }.message,
+            json("""{"id":"$ada","address":{"city":"London"},"plan":"pro"}"""),
+            db.read { Profiles.list<JsonObject> { select("id", "address.city"); select<Summary>(); select("plan") } }
+                .single(),
         )
         assertFailsWith<IllegalArgumentException> { query { select("not a key") } }
-        assertEquals(
-            "select is already set",
-            assertFailsWith<IllegalStateException> { query { select<JsonObject>(); select<Summary>() } }.message,
-        )
     }
 
     @Serializable
@@ -155,9 +154,9 @@ internal class ProjectionTest {
     fun `select of a type names one field per property and alternative name`() {
         assertEquals(
             listOf("id", "address", "settings", "nickname", "tier", "plan", "level", "tags"),
-            query { select<Card>() }.fields?.map { it.field },
+            query { select<Card>() }.fields.map { it.field },
         )
-        assertEquals(listOf("id"), query { select(Summary.serializer().descriptor) }.fields?.map { it.field })
+        assertEquals(listOf("id"), query { select(Summary.serializer().descriptor) }.fields.map { it.field })
     }
 
     @Test
@@ -190,7 +189,7 @@ internal class ProjectionTest {
     fun `select of JsonObject reads the whole document`() = runTest {
         val db = seeded()
 
-        assertEquals(null, query { select<JsonObject>() }.fields)
+        assertEquals(emptyList(), query { select<JsonObject>() }.fields)
         assertEquals(downloaded, db.read { Profiles.list<JsonObject> { select<JsonObject>() } }.single())
     }
 
