@@ -78,6 +78,7 @@ public class QueryScope internal constructor() {
      * properties, while a list, a map, a sealed class or a `JsonObject` property is read whole. A property with
      * `@JsonNames` is read from the first of its names the document has. `select<JsonObject>()` adds no field, so
      * alone it reads the whole document; any other type without properties, such as `String` or a `Map`, fails.
+     * A class that contains itself can't be selected this way.
      */
     public inline fun <reified T> select(): Unit = select(serializer<T>().descriptor)
 
@@ -151,29 +152,23 @@ private fun SerialDescriptor.fields(): List<Field> {
     require(kind == StructureKind.CLASS && !isInline && elementsCount > 0) {
         "select<T>() needs a class with properties, which $serialName is not: name the fields, as in select(\"id\")"
     }
-    return properties(inside = listOf(serialName.removeSuffix("?")))
+    return properties()
 }
 
-/**
- * One field per property of this class. A property that is a class with properties is narrowed to them, unless it is
- * one of the classes it is [inside] of, which would never end; anything else is read whole.
- */
-private fun SerialDescriptor.properties(inside: List<String>): List<Field> = List(elementsCount) { index ->
+/** One field per property of this class: a property that is a class is narrowed to its own, anything else is whole. */
+private fun SerialDescriptor.properties(): List<Field> = List(elementsCount) { index ->
     var type = getElementDescriptor(index)
     while (type.isInline) type = type.getElementDescriptor(0)
-    val name = type.serialName.removeSuffix("?")
-    val narrowed = type.kind == StructureKind.CLASS && type.elementsCount > 0 && name !in inside
     Field(
         name = key(getElementName(index)),
         alternatives = getElementAnnotations(index).filterIsInstance<JsonNames>().flatMap { it.names.map(::key) },
-        fields = if (narrowed) type.properties(inside + name) else emptyList(),
+        fields = if (type.kind == StructureKind.CLASS) type.properties() else emptyList(),
     )
 }
 
-/** [name] as a key of a field, which can't hold a dot. */
 private fun key(name: String): String {
-    require('.' !in name) { "Invalid field '$name': keys must be identifiers" }
-    return Path(name).field
+    require(name.matches(Identifier)) { "Invalid field '$name': keys must be identifiers" }
+    return name
 }
 
 internal fun query(block: QueryBlock): Query = QueryScope().apply(block).build()
