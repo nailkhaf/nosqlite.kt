@@ -52,7 +52,7 @@ public class QueryScope internal constructor() {
     private var orderBy: List<Order>? = null
     private var limit: Int? = null
     private var offset: Int? = null
-    private val fields = mutableListOf<Path>()
+    private var fields: List<Path>? = null
 
     /**
      * Reads only [fields] of each document, in the document's shape: `select("id", "name.last")` reads
@@ -60,7 +60,7 @@ public class QueryScope internal constructor() {
      * default applies. Every `select` in a query adds its fields; a query that selects none reads the whole document.
      */
     public fun select(vararg fields: String) {
-        this.fields += fields.map(::Path)
+        this.fields = this.fields.orEmpty() + fields.map(::Path)
     }
 
     /**
@@ -73,7 +73,7 @@ public class QueryScope internal constructor() {
 
     /** As the reified overload, with the [descriptor] of the type's serializer. */
     public fun select(descriptor: SerialDescriptor) {
-        fields += descriptor.fields()
+        fields = fields.orEmpty() + descriptor.fields()
     }
 
     /**
@@ -105,7 +105,7 @@ public class QueryScope internal constructor() {
     }
 
     internal fun build(): Query =
-        Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields.toList())
+        Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields.orEmpty())
 }
 
 /** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
