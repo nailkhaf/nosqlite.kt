@@ -17,6 +17,7 @@ import kotlin.uuid.Uuid
  * object Users : Collection("users") {
  *     val byAge = index("age")
  *     val byName = index("name.last", "name.first")
+ *     val bySignup = index { time("signedUpAt").asc }
  * }
  *
  * val db = NoSqlite({ "app.db" }) {
@@ -43,7 +44,8 @@ public abstract class Collection(public val name: String, public val tracked: Bo
 
     /**
      * An index on the sort [keys] built in [OrderScope], each with its direction (`"done".asc`, `"id".desc`);
-     * with [where] only matching documents are indexed.
+     * with [where] only matching documents are indexed. A field holding a time is indexed by time when its key
+     * marks it: `index { time("due").asc }`.
      */
     protected fun index(where: Condition? = null, keys: OrderScope.() -> Unit): Index.Many {
         val orders = OrderScope().apply(keys).keys.toList()

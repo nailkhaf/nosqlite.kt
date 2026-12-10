@@ -45,8 +45,8 @@ public sealed class Index(
          * keys that a condition fixes with `eq`. Declare a function next to the index for each way it is meant to be
          * used, and check its plan once with `explain`:
          * ```
-         * val byDue = index("due")
-         * fun dueBefore(time: Long) = byDue { "due" lt time }
+         * val byDue = index { time("due").asc }
+         * fun dueBefore(dayEnd: Instant) = byDue { time("due") lt dayEnd }
          * ```
          */
         public operator fun invoke(reversed: Boolean = false, where: Condition): Lookup.Many =

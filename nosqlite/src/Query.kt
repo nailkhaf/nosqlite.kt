@@ -119,7 +119,10 @@ public class QueryScope internal constructor() {
         Query(condition, orderBy.orEmpty(), limit ?: Int.MAX_VALUE, offset ?: 0, fields.orEmpty())
 }
 
-/** Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last. */
+/**
+ * Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last.
+ * `time("due").desc` sorts a field holding a time by time.
+ */
 @QueryDsl
 public class OrderScope internal constructor() {
     internal val keys: List<Order>
@@ -136,6 +139,21 @@ public class OrderScope internal constructor() {
 
     /** Largest first; null and missing values come first with [nullsFirst], otherwise last. */
     public fun String.desc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = true, nullsFirst))
+
+    /** [field] as a time, so the key sorts by time: `time("due").desc`. */
+    public fun time(field: String): TimePath = TimePath(field)
+
+    /** Earliest first; null and missing values come first. */
+    public val TimePath.asc: Unit get() = add(Order(this, descending = false))
+
+    /** Earliest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun TimePath.asc(nullsFirst: Boolean): Unit = add(Order(this, descending = false, nullsFirst))
+
+    /** Latest first; null and missing values come last. */
+    public val TimePath.desc: Unit get() = add(Order(this, descending = true))
+
+    /** Latest first; null and missing values come first with [nullsFirst], otherwise last. */
+    public fun TimePath.desc(nullsFirst: Boolean): Unit = add(Order(this, descending = true, nullsFirst))
 
     private fun add(order: Order) {
         keys += order

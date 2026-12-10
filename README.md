@@ -136,6 +136,47 @@ A field is its JSON key, as stored: `"age"`, `"name.last"` for a nested object, 
 renamed with `@SerialName`. Keys are identifiers. The document id is the JSON key `id`, so a property that serializes
 under another name is not the id.
 
+### Time fields
+
+A `kotlin.time.Instant` is stored as ISO 8601 text with as many fraction digits as it needs: `09:00:00Z`,
+`09:00:00.500Z`, `09:00:00.481457430Z`. As text these sort wrong, since `"…00Z"` comes after `"…00.500Z"`. Write
+`time("field")` where the field is used, in an index, in `where` and in `orderBy`, and it is indexed, compared and
+sorted by time there:
+
+```kotlin
+@Serializable
+data class Schedule(val due: Instant)
+
+@Serializable
+data class Card(val id: Uuid, val answer: String, val schedule: Schedule)
+
+object Cards : Collection("cards") {
+    // cards that have an answer, in the order they come due
+    val activeByDue = index(where = { "answer" neq "" }) { time("schedule.due").asc }
+
+    fun dueBefore(dayEnd: Instant) = activeByDue { time("schedule.due") lt dayEnd }
+}
+
+db.read {
+    Cards.dueBefore(dayEnd).list<Card>()                        // in time order, through the index
+    Cards.dueBefore(dayEnd).count()
+    Cards.list<Card> { orderBy { time("schedule.due").desc } }  // latest first
+}
+```
+
+A time compares with `eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `isIn` and an `Instant`, and with `eq null` and
+`neq null` as any field. It sorts with `.asc` and `.desc`, and a lookup with no `orderBy` reads in its index's time
+order. An index takes a time in its key block, at any position: `index { "deck".asc; time("schedule.due").desc }`.
+
+Each use needs its own `time()`. Without it the field is text there: `"schedule.due".asc` sorts the stored text, and
+a condition takes no `Instant`, so `"schedule.due" lt dayEnd` doesn't compile.
+
+A time is read as SQLite's `unixepoch(field, 'subsec')`: seconds, to the millisecond. Two times in the same
+millisecond are equal, so `09:00:00.481457430Z` equals `09:00:00.481Z`. SQLite rounds to the nearest millisecond, and
+reads the `Instant` a condition takes the same way, so a stored time always equals the `Instant` it was stored from.
+A null or missing time is null, as for any field, and so is a value SQLite can't read as a time: a number, other
+text, or a year after 9999.
+
 ### Indexes
 
 `index("age")` takes one field or several, in order, and an optional `where` that makes the index partial:
@@ -153,9 +194,9 @@ the index is written once:
 
 ```kotlin
 object Cards : Collection("cards") {
-    val activeByDue = index("schedule.due", where = { "answer" neq "" })
+    val activeByDue = index(where = { "answer" neq "" }) { time("schedule.due").asc }
 
-    fun activeByDue(due: Instant) = activeByDue { "schedule.due" lt due.toEpochMilliseconds() }
+    fun activeByDue(due: Instant) = activeByDue { time("schedule.due") lt due }
 }
 
 db.read { Cards.activeByDue(now).list<Card> { limit(20) } }
@@ -280,7 +321,8 @@ delete every document on purpose, go through the built-in `id` index: `Users.byI
 Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
 `contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern (`"title" like "%milk%"`,
 case-insensitive for ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>`
-needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`.
+needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`. An `Instant` compares
+with a field written as [`time("field")`](#time-fields).
 
 `"deletedAt" eq null` finds a field that is null or missing and `"deletedAt" neq null` one that is present. `eq` and
 `neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
