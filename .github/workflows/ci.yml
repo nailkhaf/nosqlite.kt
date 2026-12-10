@@ -140,6 +140,10 @@ jobs:
       - name: Run iOS simulator tests
         run: ./kotlin test -p iosSimulatorArm64
 
+      # Otherwise only the release job compiles for devices, after its v* tag exists, and a tag can't be moved.
+      - name: Build the library for iOS devices
+        run: ./kotlin build -p iosArm64 -m nosqlite
+
       - name: Save build output
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
