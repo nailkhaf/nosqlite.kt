@@ -1,0 +1,43 @@
+name: Set up the Kotlin toolchain
+description: >
+  Sets file mtimes to their last commit, then restores the toolchain and dependency cache and the build output of the
+  latest main run. Run it after actions/checkout with fetch-depth 0.
+
+inputs:
+  cache-path:
+    description: The folders of the toolchain and its dependencies to cache, one per line.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The toolchain tracks inputs by mtime; checkout sets every file to now, so the restored build would look stale.
+    # BSD touch on macOS has no -d @epoch, so the time goes through date -r there.
+    - name: Set file mtimes to their last commit
+      shell: bash
+      run: |
+        git log --format='%ct' --name-only --no-renames \
+          | awk 'NF == 1 && /^[0-9]+$/ { t = $1; next } NF && !($0 in seen) { seen[$0] = 1; print t "\t" $0 }' \
+          | while IFS=$'\t' read -r t f; do
+              [ -f "$f" ] || continue
+              if [ "$RUNNER_OS" = macOS ]; then
+                touch -t "$(date -r "$t" +%Y%m%d%H%M.%S)" "$f"
+              else
+                touch -d "@$t" "$f"
+              fi
+            done
+
+    # One key per job: jobs that share a key race to save it, and the first one's folders win.
+    - name: Cache Kotlin toolchain and dependencies
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.cache-path }}
+        key: kotlin-${{ runner.os }}-${{ github.job }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
+        restore-keys: kotlin-${{ runner.os }}-${{ github.job }}-
+
+    - name: Restore build output
+      uses: actions/cache/restore@v6
+      with:
+        path: build
+        key: kotlin-build-${{ github.job }}-${{ github.sha }}
+        restore-keys: kotlin-build-${{ github.job }}-

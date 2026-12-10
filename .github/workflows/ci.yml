@@ -15,9 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 # Draft pull requests skip every job; marking one ready for review runs them.
-# Each job restores the toolchain and dependency cache, and the build output of the latest main run.
-# The toolchain tracks inputs by mtime; checkout sets every file to now, so the restored build would look stale.
-# Build output is saved on main only, so pull requests compile incrementally from main's state.
+# Each job sets up the toolchain with .github/actions/setup, which restores the toolchain and dependency cache and the
+# build output of the latest main run. Build output is saved on main only, so pull requests compile incrementally from
+# main's state.
 jobs:
   jvm:
     name: JVM tests
@@ -29,26 +29,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set file mtimes to their last commit
-        shell: bash
-        run: |
-          git log --format='%ct' --name-only --no-renames \
-            | awk 'NF == 1 && /^[0-9]+$/ { t = $1; next } NF && !($0 in seen) { seen[$0] = 1; print t "\t" $0 }' \
-            | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -d "@$t" "$f"; done
-
-      - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v6
+      - uses: ./.github/actions/setup
         with:
-          path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
-          restore-keys: kotlin-${{ runner.os }}-
-
-      - name: Restore build output
-        uses: actions/cache/restore@v6
-        with:
-          path: build
-          key: kotlin-build-${{ github.job }}-${{ github.sha }}
-          restore-keys: kotlin-build-${{ github.job }}-
+          cache-path: ~/.cache/JetBrains/Kotlin
 
       - name: Run JVM tests
         run: ./kotlin test -p jvm
@@ -70,26 +53,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set file mtimes to their last commit
-        shell: bash
-        run: |
-          git log --format='%ct' --name-only --no-renames \
-            | awk 'NF == 1 && /^[0-9]+$/ { t = $1; next } NF && !($0 in seen) { seen[$0] = 1; print t "\t" $0 }' \
-            | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -d "@$t" "$f"; done
-
-      - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v6
+      # The sample's Android build runs Gradle, which downloads into ~/.gradle; uncached, Maven Central answered 429.
+      - uses: ./.github/actions/setup
         with:
-          path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
-          restore-keys: kotlin-${{ runner.os }}-
-
-      - name: Restore build output
-        uses: actions/cache/restore@v6
-        with:
-          path: build
-          key: kotlin-build-${{ github.job }}-${{ github.sha }}
-          restore-keys: kotlin-build-${{ github.job }}-
+          cache-path: |
+            ~/.cache/JetBrains/Kotlin
+            ~/.gradle/caches/modules-2
 
       # Android tests run on the host JVM, where the bundled SQLite driver's native library can't load,
       # and the toolchain can't run them on a device yet, so Android is only compiled, main and test sources.
@@ -113,29 +82,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      # BSD touch has no -d @epoch, so the time goes through date -r.
-      - name: Set file mtimes to their last commit
-        shell: bash
-        run: |
-          git log --format='%ct' --name-only --no-renames \
-            | awk 'NF == 1 && /^[0-9]+$/ { t = $1; next } NF && !($0 in seen) { seen[$0] = 1; print t "\t" $0 }' \
-            | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -t "$(date -r "$t" +%Y%m%d%H%M.%S)" "$f"; done
-
-      - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v6
+      - uses: ./.github/actions/setup
         with:
-          path: |
+          cache-path: |
             ~/Library/Caches/JetBrains/Kotlin
             ~/.konan
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
-          restore-keys: kotlin-${{ runner.os }}-
-
-      - name: Restore build output
-        uses: actions/cache/restore@v6
-        with:
-          path: build
-          key: kotlin-build-${{ github.job }}-${{ github.sha }}
-          restore-keys: kotlin-build-${{ github.job }}-
 
       - name: Run iOS simulator tests
         run: ./kotlin test -p iosSimulatorArm64
