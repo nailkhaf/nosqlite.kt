@@ -403,7 +403,10 @@ internal fun Where.render(inline: Boolean = false): Fragment {
             when {
                 values.isEmpty() -> Fragment("0 = 1")
                 inline -> values.map(::value).joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
-                // One parameter however many values, so SQLite's limit on parameters never applies.
+                // One parameter however many values, so SQLite's limit on parameters never applies. The list is
+                // bound as one JSON array, so each value is read from json_each's `value` column and not from a
+                // `?`. An isIn list holds values of one type, so the first says how to read them all: a time
+                // through unixepoch, any other as it is.
                 else -> Fragment(
                     "${path.sql} IN (SELECT ${values.first().sql("value")} FROM json_each(?))",
                     listOf(values.jsonArray),
