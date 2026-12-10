@@ -25,7 +25,8 @@ user guide, CONTRIBUTING.md covers build, CI and releasing.
   `TaskRepositoryTest`.
 - `project.yaml` lists the modules, `libs.versions.toml` the dependency versions, `kotlin.module-template.yaml` the
   Kotlin version every module applies, `publishing.module-template.yaml` the Maven Central coordinates and version.
-- `.github/workflows/ci.yml` (PR and main checks), `.github/workflows/release.yml` (publishing on a `v*` tag).
+- `.github/workflows/ci.yml` (PR and main checks), `.github/workflows/release.yml` (publishing on a `v*` tag),
+  `.github/actions/setup` (the toolchain and cache setup the CI jobs share).
 
 ## Build and test
 

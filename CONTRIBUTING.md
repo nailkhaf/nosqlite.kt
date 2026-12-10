@@ -26,7 +26,9 @@ Android is build-only for now. Kotlin toolchain 0.15.0 runs Android tests on the
 of `androidx.sqlite:sqlite-bundled` ships `libsqliteJni` only for Android ABIs, so it can't load there; the
 toolchain has no device or instrumented test runner yet. The same common tests run on the JVM and the iOS simulator.
 
-The jobs cache the toolchain and its dependencies, and restore the build output of the latest `main` run so pull
+Each job sets up through [`.github/actions/setup`](.github/actions/setup/action.yml): it caches the toolchain and its
+dependencies under a key of its own (the Android job also caches `~/.gradle/caches/modules-2`, where the sample's
+Gradle build keeps what it downloads from Maven Central), and restores the build output of the latest `main` run so pull
 requests compile incrementally; only `main` saves it.
 
 ## Updating dependencies
