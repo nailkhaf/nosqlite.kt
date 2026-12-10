@@ -243,9 +243,8 @@ To change a few fields without the whole class, pass a `JsonObject` as the patch
 `update` and `delete` return whether there was one. A write commits when its block returns and rolls back when it
 throws; a nested `write` is a savepoint that rolls back alone. A duplicate id throws `NoSqliteException.DuplicateId`,
 and a changed id throws `NoSqliteException.ImmutableId`; caught inside the write, the transaction goes on. When another
-`NoSqlite` or process keeps the same
-file locked for over 5 seconds, the operation throws `NoSqliteException.Busy` and can be retried; one `NoSqlite` per
-file never hits it.
+`NoSqlite` or process keeps the same file locked for over 5 seconds, the operation throws `NoSqliteException.Busy` and
+can be retried; one `NoSqlite` per file never hits it.
 
 ### Transactions
 
@@ -449,7 +448,8 @@ same way, whether or not it goes through a lookup.
 
 `observe` runs in a `NoSqlite` context and returns a `Flow` that reads now and again after every committed write
 that changed the collection. Writes that land while it reads are folded into one more read, and a result equal to
-the last one isn't emitted. Changes are tracked per collection.
+the last one isn't emitted. Changes are tracked per collection. Only writes through this `NoSqlite` count: a write
+from another `NoSqlite` on the same file, or from another process, is seen at the next write through this one.
 
 ### Change tracking
 

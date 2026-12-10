@@ -29,6 +29,18 @@ toolchain has no device or instrumented test runner yet. The same common tests r
 The jobs cache the toolchain and its dependencies, and restore the build output of the latest `main` run so pull
 requests compile incrementally; only `main` saves it.
 
+## Updating dependencies
+
+Versions are in `libs.versions.toml`, the Kotlin version in each `module.yaml`, and the toolchain in the `kotlin` and
+`kotlin.bat` wrappers. An update of `androidx.sqlite` bundles another SQLite, and two parts of the library read text
+that SQLite doesn't promise to keep:
+
+- `mapErrors` (`Collection.kt`) turns SQLite's error messages into typed `NoSqliteException`s. `IdTest`, `WriteTest`,
+  `StorageTest`, `ObserveTest` and `ConnectionPoolTest` pin each message it reads.
+- `QueryPlan` (`Explain.kt`) reads the `EXPLAIN QUERY PLAN` lines. `ExplainTest` pins them.
+
+When one of those tests fails after an update, fix the code that reads the text.
+
 ## Releasing
 
 Pushing a tag `v*` runs [`release.yml`](.github/workflows/release.yml). The tag must be `v` plus

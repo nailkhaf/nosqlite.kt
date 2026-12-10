@@ -6,6 +6,7 @@ package io.github.nailkhaf.nosqlite
  * ```
  * assertTrue(db.read { Cards.explain { where { "due" lt dayEnd } } }.seeks(Cards.byDue, "due"))
  * ```
+ * Its answers read SQLite's plan text, which can change when an update of the driver bundles a newer SQLite.
  */
 public class QueryPlan internal constructor(
     public val steps: List<String>,
