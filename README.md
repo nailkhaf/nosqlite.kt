@@ -15,7 +15,8 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id
+- Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
+  query plans with `explain`
 - Reading one row at a time from an open cursor (`stream`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
@@ -329,6 +330,31 @@ db.read {
 
 A stream works only inside the `read { }` or `write { }` that made it, and fails when collected outside it. It runs
 its query again on every collection, in the coroutine of its transaction, so `flowOn` and `buffer` don't fit it.
+
+### Checking a query plan
+
+`explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
+`seeks(index, keys)` says whether it seeks that index by exactly those leading keys, and `scansTable` whether it
+walks every document instead of seeking the ones that match, with no index or through the whole of one.
+`sortedKeys` lists the `orderBy` keys SQLite sorts the rows by itself instead of reading an index in their order:
+none, every key, or the last ones when an index gives the order of the first. It works on a collection and on a
+lookup, and fits in tests:
+
+```kotlin
+db.read {
+    val plan = Cards.explain { where { ("deck" eq deck) and ("due" lt dayEnd) }; orderBy { "due".asc } }
+    println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
+    assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))
+    assertEquals(emptyList(), plan.sortedKeys)
+    val misspelled = Cards.explain { where { ("deck" eq deck) and ("dueAt" lt dayEnd) } }
+    assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due")) // sought by "deck" only
+    val byTitle = Cards.explain { where { "deck" eq deck }; orderBy { "due".asc; "title".asc } }
+    assertEquals(listOf("title"), byTitle.sortedKeys)             // the index gives the order of "due"
+}
+```
+
+A query reads through an index when its condition or sort uses the indexed field, written the same way, whether
+or not it goes through a lookup.
 
 ### Observing
 
