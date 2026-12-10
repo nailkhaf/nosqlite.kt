@@ -16,9 +16,6 @@ public open class Path internal constructor(internal val field: String) {
     internal open val sql: String
         get() = "data ->> '$jsonPath'"
 
-    /** The SQL of a [value] this path is compared with: the value as it is. */
-    internal open fun compared(value: String): String = value
-
     override fun toString(): String = field
 }
 
@@ -30,9 +27,6 @@ public open class Path internal constructor(internal val field: String) {
 public class TimePath internal constructor(field: String) : Path(field) {
     override val sql: String
         get() = timeOf(super.sql)
-
-    /** [timeOf] the value, so SQLite reads both sides of a comparison the same way. */
-    override fun compared(value: String): String = timeOf(value)
 }
 
 /** The SQLite JSON path: `$.a.b`. */
@@ -40,6 +34,6 @@ internal val Path.jsonPath: String
     get() = "$.$field"
 
 /** The time an ISO 8601 text [sql] expression holds, in seconds to the millisecond; null when it holds none. */
-private fun timeOf(sql: String): String = "unixepoch($sql, 'subsec')"
+internal fun timeOf(sql: String): String = "unixepoch($sql, 'subsec')"
 
 internal val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")

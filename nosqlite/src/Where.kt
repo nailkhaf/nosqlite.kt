@@ -278,25 +278,25 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     public fun time(field: String): TimePath = TimePath(field)
 
     /** The time equals [value], to the millisecond; a null [value] means the field is null or missing. */
-    public infix fun TimePath.eq(value: Instant?): Where = equal(this, value?.sqlText)
+    public infix fun TimePath.eq(value: Instant?): Where = equal(this, value?.sqlTime)
 
     /** The time is present and not [value], to the millisecond; a null [value] means present and not null. */
-    public infix fun TimePath.neq(value: Instant?): Where = notEqual(this, value?.sqlText)
+    public infix fun TimePath.neq(value: Instant?): Where = notEqual(this, value?.sqlTime)
 
     /** The time is after [value]. */
-    public infix fun TimePath.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlText)
+    public infix fun TimePath.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlTime)
 
     /** The time is [value] or after. */
-    public infix fun TimePath.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlText)
+    public infix fun TimePath.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlTime)
 
     /** The time is before [value]. */
-    public infix fun TimePath.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlText)
+    public infix fun TimePath.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlTime)
 
     /** The time is [value] or before. */
-    public infix fun TimePath.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlText)
+    public infix fun TimePath.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlTime)
 
     /** The time equals one of [values], to the millisecond; none matches nothing. */
-    public infix fun TimePath.isIn(values: Iterable<Instant>): Where = oneOf(this, values.map { it.sqlText })
+    public infix fun TimePath.isIn(values: Iterable<Instant>): Where = oneOf(this, values.map { it.sqlTime })
 
     /** Both conditions hold. */
     public infix fun Where.and(other: Where): Where = combine(this, other, Where::And)
@@ -400,6 +400,9 @@ private val Uuid.sqlText: SqlValue get() = SqlValue.Text(toString())
 
 private val Instant.sqlText: SqlValue get() = SqlValue.Text(toString())
 
+/** The time as SQLite reads it from its text, so both sides of a comparison with a [TimePath] round alike. */
+private val Instant.sqlTime: SqlValue get() = SqlValue.Time(toString())
+
 private val List<SqlValue>.jsonArray: SqlValue
     get() = SqlValue.Text(
         JsonArray(
@@ -409,6 +412,7 @@ private val List<SqlValue>.jsonArray: SqlValue
                     is SqlValue.Integer -> JsonPrimitive(it.value)
                     is SqlValue.Real -> JsonPrimitive(it.value)
                     SqlValue.Null -> JsonNull
+                    is SqlValue.Time -> JsonPrimitive(it.value)
                 }
             },
         ).toString(),
@@ -416,21 +420,19 @@ private val List<SqlValue>.jsonArray: SqlValue
 
 /** The condition as SQL; with [inline] its values are literals instead of parameters. */
 internal fun Where.render(inline: Boolean = false): Fragment {
-    fun value(value: SqlValue): Fragment = if (inline) Fragment(value.literal) else Fragment("?", listOf(value))
-
-    fun value(path: Path, value: SqlValue): Fragment = value(value).let { it.copy(sql = path.compared(it.sql)) }
+    fun value(value: SqlValue): Fragment =
+        if (inline) Fragment(value.literal) else Fragment(value.sql("?"), listOf(value))
 
     return when (this) {
-        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(path, value)
+        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(value)
 
         is Where.In ->
             when {
                 values.isEmpty() -> Fragment("0 = 1")
-                inline -> values.map { value(path, it) }
-                    .joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
+                inline -> values.map(::value).joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
                 // One parameter however many values, so SQLite's limit on parameters never applies.
                 else -> Fragment(
-                    "${path.sql} IN (SELECT ${path.compared("value")} FROM json_each(?))",
+                    "${path.sql} IN (SELECT ${values.first().sql("value")} FROM json_each(?))",
                     listOf(values.jsonArray),
                 )
             }
