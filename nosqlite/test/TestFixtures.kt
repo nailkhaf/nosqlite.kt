@@ -5,10 +5,18 @@ import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 import kotlin.random.Random
+
+/** A pool on [location] with no collections that runs nothing when its writer opens. */
+internal fun testPool(
+    location: Location = Location.InMemory,
+    driver: SQLiteDriver = BundledSQLiteDriver(),
+): ConnectionPool = ConnectionPool(location, driver, Dispatchers.IO, Schema()) {}
 
 /** Runs [block] with a fresh database file in the temporary directory, deleted with its sidecars afterwards. */
 internal suspend fun <R> withTempFile(maxReaders: Int = 3, block: suspend (Location.File) -> R): R {

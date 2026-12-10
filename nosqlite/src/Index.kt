@@ -14,8 +14,6 @@ public sealed class Index(
 ) {
     internal abstract val name: String
 
-    internal val paths: List<Path> = keys.map { it.path }
-
     override fun toString(): String {
         val fields = keys.joinToString(", ") { if (it.descending) "${it.path} desc" else "${it.path}" }
         return "index ${collection.name}($fields)" + (where?.let { " where $it" } ?: "")
