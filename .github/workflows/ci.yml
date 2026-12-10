@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', 'libs.versions.toml') }}
+          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output
@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', 'libs.versions.toml') }}
+          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output
@@ -127,7 +127,7 @@ jobs:
           path: |
             ~/Library/Caches/JetBrains/Kotlin
             ~/.konan
-          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', 'libs.versions.toml') }}
+          key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml') }}
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output

@@ -1,5 +1,8 @@
 product: jvm/app
 
+apply:
+  - //kotlin.module-template.yaml
+
 dependencies:
   - //samples/todo/shared
   - $compose.desktop.currentOs
@@ -7,7 +10,5 @@ dependencies:
 
 settings:
   compose: enabled
-  kotlin:
-    version: 2.5.0
   jvm:
     mainClass: io.github.nailkhaf.todo.MainKt
