@@ -157,7 +157,7 @@ internal class TimeTest {
         val db = database()
 
         // As text "09:00:00Z" sorts after "09:00:00.500Z", though it is half a second earlier.
-        assertEquals(setOf("milli", "nano"), db.labels(Plain) { "createdAt" lt half })
+        assertEquals(setOf("milli", "nano"), db.labels(Plain) { "createdAt" lt half.toString() })
         val asText = listOf(null, null, nano, milli, half, zero, second).map { it?.toEpochMilliseconds() }
         assertEquals(asText, db.millis(Plain) { "schedule.due".asc })
     }

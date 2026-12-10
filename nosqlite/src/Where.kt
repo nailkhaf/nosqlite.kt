@@ -31,9 +31,8 @@ public annotation class QueryDsl
 
 /**
  * Builds a [Where] on fields named by their JSON keys, compared with [String], [Int], [Long], finite [Double],
- * [Boolean], [Uuid] and [Instant] values. [Float] has no overload, since `toDouble()` isn't exact. Other types are
- * compared as they are stored, so an enum as its serial name. `eq null` finds a null or missing field, `neq null` a
- * present one:
+ * [Boolean] and [Uuid] values. [Float] has no overload, since `toDouble()` isn't exact. Other types are compared as
+ * they are stored, so an enum as its serial name. `eq null` finds a null or missing field, `neq null` a present one:
  * ```
  * "age" gte 18
  * "name.last" eq "Lovelace"
@@ -46,8 +45,7 @@ public annotation class QueryDsl
  * An array field is tested with `contains` (one element), `containsAll` (every one of a list) and `containsAny`
  * (any of a list).
  *
- * A field holding a time compares by time when the condition marks it: `time("due") lt dayEnd`. Without the mark an
- * [Instant] compares as its text, as a [Uuid] does.
+ * A field holding a time compares with an [Instant], by time, when the condition marks it: `time("due") lt dayEnd`.
  */
 @QueryDsl
 public class WhereScope internal constructor(private val parent: WhereScope? = null) {
@@ -71,9 +69,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field equals [value], compared as [Uuid.toString]; a null [value] means the field is null or missing. */
     public infix fun String.eq(value: Uuid?): Where = equal(this, value?.sqlText)
 
-    /** The field equals [value], compared as [Instant.toString]; a null [value] means null or missing. */
-    public infix fun String.eq(value: Instant?): Where = equal(this, value?.sqlText)
-
     /** The field is null or missing: `"deletedAt" eq null`. */
     public infix fun String.eq(@Suppress("unused") value: Nothing?): Where = equal(this, null)
 
@@ -95,9 +90,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is present and not [value], compared as [Uuid.toString]; a null [value] means present and not null. */
     public infix fun String.neq(value: Uuid?): Where = notEqual(this, value?.sqlText)
 
-    /** The field is present and not [value], compared as [Instant.toString]; null as for `eq`. */
-    public infix fun String.neq(value: Instant?): Where = notEqual(this, value?.sqlText)
-
     /** The field is present and not null: `"deletedAt" neq null`. */
     public infix fun String.neq(@Suppress("unused") value: Nothing?): Where = notEqual(this, null)
 
@@ -116,9 +108,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is greater than [value], compared as [Uuid.toString]. */
     public infix fun String.gt(value: Uuid): Where = compare(this, Comparison.Gt, value.sqlText)
 
-    /** The field is greater than [value], compared as [Instant.toString]. */
-    public infix fun String.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlText)
-
     /** The field is at least [value]. */
     public infix fun String.gte(value: String): Where = compare(this, Comparison.Gte, SqlValue.Text(value))
 
@@ -133,9 +122,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
 
     /** The field is at least [value], compared as [Uuid.toString]. */
     public infix fun String.gte(value: Uuid): Where = compare(this, Comparison.Gte, value.sqlText)
-
-    /** The field is at least [value], compared as [Instant.toString]. */
-    public infix fun String.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlText)
 
     /** The field is less than [value]. */
     public infix fun String.lt(value: String): Where = compare(this, Comparison.Lt, SqlValue.Text(value))
@@ -152,9 +138,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is less than [value], compared as [Uuid.toString]. */
     public infix fun String.lt(value: Uuid): Where = compare(this, Comparison.Lt, value.sqlText)
 
-    /** The field is less than [value], compared as [Instant.toString]. */
-    public infix fun String.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlText)
-
     /** The field is at most [value]. */
     public infix fun String.lte(value: String): Where = compare(this, Comparison.Lte, SqlValue.Text(value))
 
@@ -169,9 +152,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
 
     /** The field is at most [value], compared as [Uuid.toString]. */
     public infix fun String.lte(value: Uuid): Where = compare(this, Comparison.Lte, value.sqlText)
-
-    /** The field is at most [value], compared as [Instant.toString]. */
-    public infix fun String.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlText)
 
     /** The field equals one of [values]; none matches nothing. */
     @JvmName("isInText")
@@ -196,11 +176,6 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field equals one of [values], compared as [Uuid.toString]; none matches nothing. */
     @JvmName("isInUuid")
     public infix fun String.isIn(values: Iterable<Uuid>): Where =
-        oneOf(this, values.map { it.sqlText })
-
-    /** The field equals one of [values], compared as [Instant.toString]; none matches nothing. */
-    @JvmName("isInInstant")
-    public infix fun String.isIn(values: Iterable<Instant>): Where =
         oneOf(this, values.map { it.sqlText })
 
     /** The array field has an element equal to [value]. */
@@ -397,8 +372,6 @@ private val Long.sqlInteger: SqlValue get() = SqlValue.Integer(this)
 private val Boolean.sqlInteger: SqlValue get() = SqlValue.Integer(if (this) 1 else 0)
 
 private val Uuid.sqlText: SqlValue get() = SqlValue.Text(toString())
-
-private val Instant.sqlText: SqlValue get() = SqlValue.Text(toString())
 
 /** The time as SQLite reads it from its text, so both sides of a comparison with a [TimePath] round alike. */
 private val Instant.sqlTime: SqlValue get() = SqlValue.Time(toString())

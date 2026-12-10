@@ -168,8 +168,8 @@ A time compares with `eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `isIn` and an `In
 `neq null` as any field. It sorts with `.asc` and `.desc`, and a lookup with no `orderBy` reads in its index's time
 order. An index takes a time in its key block, at any position: `index { "deck".asc; time("schedule.due").desc }`.
 
-Each use needs its own `time()`. Without it the field is text there: `"schedule.due" lt dayEnd` compares the stored
-text with `Instant.toString()`, and doesn't use an index on the time.
+Each use needs its own `time()`. Without it the field is text there: `"schedule.due".asc` sorts the stored text, and
+a condition takes no `Instant`, so `"schedule.due" lt dayEnd` doesn't compile.
 
 A time is read as SQLite's `unixepoch(field, 'subsec')`: seconds, to the millisecond. Two times in the same
 millisecond are equal, so `09:00:00.481457430Z` equals `09:00:00.481Z`. SQLite rounds to the nearest millisecond, and
@@ -318,12 +318,11 @@ partial index it is an error, so a block whose `if`s are all false never updates
 delete every document on purpose, go through the built-in `id` index: `Users.byId().update(value)` and
 `Users.byId().delete()`. A condition kept in a `val` and used nowhere still applies.
 
-Conditions compare text, `Int`, `Long`, `Double`, `Boolean`, `Uuid` and `Instant`: `eq`, `neq`, `gt`, `gte`, `lt`,
-`lte`, `isIn`, `contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern
-(`"title" like "%milk%"`, case-insensitive for ASCII). String `isIn` takes `Long` values, so
-`"age" isIn listOf(1, 2)` compiles and a `List<Int>` needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a
-`Uuid` as `Uuid.toString()`. An `Instant` compares by time on a field written as [`time("field")`](#time-fields), and
-as `Instant.toString()` on any other.
+Conditions compare text, `Int`, `Long`, `Double`, `Boolean` and `Uuid`: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `isIn`,
+`contains`, `containsAll` and `containsAny` for an array field, `like` for a pattern (`"title" like "%milk%"`,
+case-insensitive for ASCII). String `isIn` takes `Long` values, so `"age" isIn listOf(1, 2)` compiles and a `List<Int>`
+needs `map(Int::toLong)`. A `Boolean` compares as 1 and 0 and a `Uuid` as `Uuid.toString()`. An `Instant` compares
+with a field written as [`time("field")`](#time-fields).
 
 `"deletedAt" eq null` finds a field that is null or missing and `"deletedAt" neq null` one that is present. `eq` and
 `neq` take a nullable variable the same way, so `"nickname" eq nickname` needs no `if`. The other operators take a
