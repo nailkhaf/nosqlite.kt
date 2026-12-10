@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** Covers time fields: `time()` in an index, a condition and a sort, over `Instant`s stored as ISO 8601 text. */
+/** Covers `time()` in an index, a condition and a sort, over `Instant`s stored as ISO 8601 text. */
 internal class TimeTest {
 
     @Serializable
@@ -37,14 +37,13 @@ internal class TimeTest {
         // cards that have an answer, in the order they come due
         val activeByDue = index(time("schedule.due")) { "answer" neq "" }
 
-        fun dueBefore(dayEnd: Instant) = activeByDue { "schedule.due" lt dayEnd }
+        fun dueBefore(dayEnd: Instant) = activeByDue { time("schedule.due") lt dayEnd }
     }
 
-    /** No index marks a field, so only `time()` in a query compares by time. */
     object Plain : Collection("plain")
 
     object Decks : Collection("decks") {
-        val byDeckDue = index("deck", time("schedule.due"))
+        val byDeckDue = index { "deck".asc; time("schedule.due").asc }
     }
 
     object Latest : Collection("latest") {
@@ -77,16 +76,12 @@ internal class TimeTest {
 
     private fun label(id: Uuid): String = labels.first { uuid(it) == id }
 
-    /** Cards and Plain, each with a document per time, one with null times and one with neither field. */
-    private suspend fun database(): NoSqlite = NoSqlite { +Cards; +Plain }.also { db ->
+    /** Plain with a document per time, one with null times and one with neither field. */
+    private suspend fun database(): NoSqlite = NoSqlite { +Plain }.also { db ->
         db.write {
-            for (collection in listOf(Cards, Plain)) {
-                for ((label, time) in times) {
-                    collection.insert(Card(uuid(label), schedule = Schedule(time), createdAt = time))
-                }
-                collection.insert(Card(uuid("none")))
-                collection.insert(Bare(uuid("bare")))
-            }
+            for ((label, time) in times) Plain.insert(Card(uuid(label), schedule = Schedule(time), createdAt = time))
+            Plain.insert(Card(uuid("none")))
+            Plain.insert(Bare(uuid("bare")))
         }
     }
 
@@ -110,19 +105,20 @@ internal class TimeTest {
     }
 
     @Test
-    fun `conditions on a field an index marks compare by time`() = runTest {
+    fun `conditions on a time compare by time`() = runTest {
         val db = database()
 
-        assertEquals(setOf("zero", "milli", "nano"), db.labels(Cards) { "schedule.due" lt half })
-        assertEquals(setOf("zero", "milli", "nano"), db.labels(Cards) { "schedule.due" lte milli })
-        assertEquals(setOf("half", "second"), db.labels(Cards) { "schedule.due" gt nano })
-        assertEquals(setOf("milli", "nano", "half", "second"), db.labels(Cards) { "schedule.due" gte nano })
-        assertEquals(setOf("milli", "nano"), db.labels(Cards) { "schedule.due" eq milli })
-        assertEquals(setOf("zero", "half", "second"), db.labels(Cards) { "schedule.due" neq nano })
-        assertEquals(setOf("zero", "half"), db.labels(Cards) { "schedule.due" isIn listOf(zero, half) })
-        assertEquals(emptySet(), db.labels(Cards) { "schedule.due" isIn emptyList<Instant>() })
-        assertEquals(setOf("none", "bare"), db.labels(Cards) { "schedule.due" eq null })
-        assertEquals(times.keys, db.labels(Cards) { "schedule.due" neq null })
+        assertEquals(setOf("zero", "milli", "nano"), db.labels(Plain) { time("createdAt") lt half })
+        assertEquals(setOf("zero", "milli", "nano"), db.labels(Plain) { time("createdAt") lte milli })
+        assertEquals(setOf("half", "second"), db.labels(Plain) { time("createdAt") gt nano })
+        assertEquals(setOf("milli", "nano", "half", "second"), db.labels(Plain) { time("createdAt") gte nano })
+        assertEquals(setOf("milli", "nano"), db.labels(Plain) { time("createdAt") eq milli })
+        assertEquals(setOf("zero", "half", "second"), db.labels(Plain) { time("createdAt") neq nano })
+        assertEquals(setOf("zero", "half"), db.labels(Plain) { time("createdAt") isIn listOf(zero, half) })
+        assertEquals(emptySet(), db.labels(Plain) { time("createdAt") isIn emptyList() })
+        assertEquals(setOf("none", "bare"), db.labels(Plain) { time("createdAt") eq null })
+        assertEquals(times.keys, db.labels(Plain) { time("createdAt") neq null })
+        assertEquals(setOf("zero"), db.labels(Plain) { time("schedule.due") lt milli })
     }
 
     @Test
@@ -137,53 +133,38 @@ internal class TimeTest {
 
         // SQLite rounds .4815 to .482, where toEpochMilliseconds() would floor it to .481.
         assertEquals(milli.toEpochMilliseconds(), rounded.toEpochMilliseconds())
-        val matches = db.read { Cards.list<Card> { where { "schedule.due" eq rounded } } }
+        val matches = db.read { Cards.list<Card> { where { time("schedule.due") eq rounded } } }
         assertEquals(listOf(uuid("round")), matches.map { it.id })
-        val sameMilli = db.read { Cards.list<Card> { where { "schedule.due" eq nano } } }
+        val sameMilli = db.read { Cards.list<Card> { where { time("schedule.due") eq nano } } }
         assertEquals(setOf(uuid("milli"), uuid("nano")), sameMilli.map { it.id }.toSet())
     }
 
     @Test
-    fun `orderBy on a field an index marks sorts by time`() = runTest {
+    fun `orderBy on a time sorts by time`() = runTest {
         val db = database()
         val ascending = listOf(null, null, zero, milli, nano, half, second).map { it?.toEpochMilliseconds() }
 
-        assertEquals(ascending, db.millis(Cards) { "schedule.due".asc })
-        assertEquals(ascending.reversed(), db.millis(Cards) { "schedule.due".desc })
-        val nullsLast = db.millis(Cards) { "schedule.due".asc(nullsFirst = false) }
+        assertEquals(ascending, db.millis(Plain) { time("schedule.due").asc })
+        assertEquals(ascending.reversed(), db.millis(Plain) { time("schedule.due").desc })
+        val nullsLast = db.millis(Plain) { time("schedule.due").asc(nullsFirst = false) }
         assertEquals(ascending.drop(2) + listOf(null, null), nullsLast)
+        val nullsFirst = db.millis(Plain) { time("schedule.due").desc(nullsFirst = true) }
+        assertEquals(listOf(null, null) + ascending.drop(2).reversed(), nullsFirst)
     }
 
     @Test
-    fun `an Instant on an unmarked field compares as its text`() = runTest {
+    fun `a field without the mark compares and sorts as text`() = runTest {
         val db = database()
 
         // As text "09:00:00Z" sorts after "09:00:00.500Z", though it is half a second earlier.
         assertEquals(setOf("milli", "nano"), db.labels(Plain) { "createdAt" lt half })
+        val asText = listOf(null, null, nano, milli, half, zero, second).map { it?.toEpochMilliseconds() }
+        assertEquals(asText, db.millis(Plain) { "schedule.due".asc })
     }
 
     @Test
-    fun `a time mark in where and orderBy compares and sorts a field no index marks`() = runTest {
+    fun `a time condition works in count exists update and delete`() = runTest {
         val db = database()
-
-        val latest = db.read {
-            Plain.list<Card> {
-                where { time("createdAt") gte milli }
-                orderBy { time("createdAt").desc }
-            }
-        }
-        assertEquals(
-            listOf(second, half, milli, milli).map { it.toEpochMilliseconds() },
-            latest.map { it.createdAt!!.toEpochMilliseconds() },
-        )
-        assertEquals(setOf("zero", "milli", "nano"), db.labels(Plain) { time("createdAt") lt half })
-        assertEquals(setOf("milli", "nano"), db.labels(Plain) { time("createdAt") isIn listOf(nano) })
-        assertEquals(setOf("none", "bare"), db.labels(Plain) { time("createdAt") eq null })
-        assertEquals(
-            listOf(zero, milli, milli, half, second).map { it.toEpochMilliseconds() } + listOf(null, null),
-            db.read { Plain.list<Card> { orderBy { time("createdAt").asc(nullsFirst = false) } } }
-                .map { it.createdAt?.toEpochMilliseconds() },
-        )
 
         assertEquals(3, db.read { Plain.count { time("createdAt") lt half } })
         assertTrue(db.read { Plain.exists { time("createdAt") gt half } })
@@ -224,7 +205,7 @@ internal class TimeTest {
 
                 assertEquals(expected, Cards.dueBefore(dayEnd).list<Card>().map { it.id })
                 assertEquals(5, Cards.dueBefore(dayEnd).count())
-                val reversed = Cards.activeByDue(reversed = true) { "schedule.due" lt dayEnd }
+                val reversed = Cards.activeByDue(reversed = true) { time("schedule.due") lt dayEnd }
                 assertEquals(expected.reversed(), reversed.list<Card>().map { it.id })
 
                 val plan = Cards.dueBefore(dayEnd).explain()
@@ -246,7 +227,7 @@ internal class TimeTest {
         }
 
         db.read {
-            val dueSoon = Decks.byDeckDue { ("deck" eq "kotlin") and ("schedule.due" gte milli) }
+            val dueSoon = Decks.byDeckDue { ("deck" eq "kotlin") and (time("schedule.due") gte milli) }
             assertEquals(
                 listOf(milli, milli, half, second).map { it.toEpochMilliseconds() },
                 dueSoon.list<Card>().map { it.schedule.due!!.toEpochMilliseconds() },
@@ -261,21 +242,17 @@ internal class TimeTest {
                 newest.list<Card>().map { it.schedule.due!!.toEpochMilliseconds() },
             )
             assertEquals(emptyList(), newest.explain().sortedKeys)
-            // The key block marks the field for the whole collection.
-            assertEquals(6, Latest.count { "schedule.due" lt half })
         }
     }
 
     @Test
-    fun `marking a field in an index rebuilds the index on its time`() = runTest {
+    fun `an index on a time replaces the text index on its field`() = runTest {
         withTempFile { location ->
             val text = object : Collection("cards") {
                 val byDue = index("schedule.due")
             }
             val time = object : Collection("cards") {
-                // Declared before the mark, and still on the time.
-                val byDeckDue = index("deck", "schedule.due")
-                val byDue = index(time("schedule.due"))
+                val byDue = index(time("schedule.due"), "id")
             }
             NoSqlite(location) { +text }.apply { read { } }.close()
 
@@ -283,13 +260,12 @@ internal class TimeTest {
 
             val sql = db.querySql("SELECT name, sql FROM sqlite_schema WHERE name GLOB 'nsq_idx_cards_*'")
                 .associate { it[0] to it[1] }
-            assertEquals(setOf(time.byDue.name, time.byDeckDue.name, Queries.idIndexName(time.name)), sql.keys)
+            assertEquals(setOf(time.byDue.name, Queries.idIndexName(time.name)), sql.keys)
             assertNotEquals(text.byDue.name, time.byDue.name)
-            val due = "unixepoch(data ->> '$.schedule.due', 'subsec')"
-            assertEquals("""CREATE INDEX "${time.byDue.name}" ON "nsq_cards" ($due)""", sql[time.byDue.name])
             assertEquals(
-                """CREATE INDEX "${time.byDeckDue.name}" ON "nsq_cards" (data ->> '$.deck', $due)""",
-                sql[time.byDeckDue.name],
+                """CREATE INDEX "${time.byDue.name}" ON "nsq_cards" """ +
+                    "(unixepoch(data ->> '$.schedule.due', 'subsec'), data ->> '$.id')",
+                sql[time.byDue.name],
             )
             db.close()
         }

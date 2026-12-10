@@ -46,8 +46,8 @@ public annotation class QueryDsl
  * An array field is tested with `contains` (one element), `containsAll` (every one of a list) and `containsAny`
  * (any of a list).
  *
- * A field holding a time compares by time when an index of the collection marks it with `time("due")`, or when the
- * condition does: `time("createdAt") gte weekAgo`. Otherwise an [Instant] compares as its text, as a [Uuid] does.
+ * A field holding a time compares by time when the condition marks it: `time("due") lt dayEnd`. Without the mark an
+ * [Instant] compares as its text, as a [Uuid] does.
  */
 @QueryDsl
 public class WhereScope internal constructor(private val parent: WhereScope? = null) {
@@ -71,7 +71,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field equals [value], compared as [Uuid.toString]; a null [value] means the field is null or missing. */
     public infix fun String.eq(value: Uuid?): Where = equal(this, value?.sqlText)
 
-    /** The field equals [value], as [Instant.toString] unless marked a time; a null [value] means null or missing. */
+    /** The field equals [value], compared as [Instant.toString]; a null [value] means null or missing. */
     public infix fun String.eq(value: Instant?): Where = equal(this, value?.sqlText)
 
     /** The field is null or missing: `"deletedAt" eq null`. */
@@ -95,7 +95,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is present and not [value], compared as [Uuid.toString]; a null [value] means present and not null. */
     public infix fun String.neq(value: Uuid?): Where = notEqual(this, value?.sqlText)
 
-    /** The field is present and not [value], compared as [Instant.toString] unless marked a time; null as for `eq`. */
+    /** The field is present and not [value], compared as [Instant.toString]; null as for `eq`. */
     public infix fun String.neq(value: Instant?): Where = notEqual(this, value?.sqlText)
 
     /** The field is present and not null: `"deletedAt" neq null`. */
@@ -116,7 +116,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is greater than [value], compared as [Uuid.toString]. */
     public infix fun String.gt(value: Uuid): Where = compare(this, Comparison.Gt, value.sqlText)
 
-    /** The field is greater than [value], compared as [Instant.toString] unless marked a time. */
+    /** The field is greater than [value], compared as [Instant.toString]. */
     public infix fun String.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlText)
 
     /** The field is at least [value]. */
@@ -134,7 +134,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is at least [value], compared as [Uuid.toString]. */
     public infix fun String.gte(value: Uuid): Where = compare(this, Comparison.Gte, value.sqlText)
 
-    /** The field is at least [value], compared as [Instant.toString] unless marked a time. */
+    /** The field is at least [value], compared as [Instant.toString]. */
     public infix fun String.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlText)
 
     /** The field is less than [value]. */
@@ -152,7 +152,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is less than [value], compared as [Uuid.toString]. */
     public infix fun String.lt(value: Uuid): Where = compare(this, Comparison.Lt, value.sqlText)
 
-    /** The field is less than [value], compared as [Instant.toString] unless marked a time. */
+    /** The field is less than [value], compared as [Instant.toString]. */
     public infix fun String.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlText)
 
     /** The field is at most [value]. */
@@ -170,7 +170,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The field is at most [value], compared as [Uuid.toString]. */
     public infix fun String.lte(value: Uuid): Where = compare(this, Comparison.Lte, value.sqlText)
 
-    /** The field is at most [value], compared as [Instant.toString] unless marked a time. */
+    /** The field is at most [value], compared as [Instant.toString]. */
     public infix fun String.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlText)
 
     /** The field equals one of [values]; none matches nothing. */
@@ -198,7 +198,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     public infix fun String.isIn(values: Iterable<Uuid>): Where =
         oneOf(this, values.map { it.sqlText })
 
-    /** The field equals one of [values], compared as [Instant.toString] unless marked a time; none matches nothing. */
+    /** The field equals one of [values], compared as [Instant.toString]; none matches nothing. */
     @JvmName("isInInstant")
     public infix fun String.isIn(values: Iterable<Instant>): Where =
         oneOf(this, values.map { it.sqlText })
@@ -274,7 +274,7 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     /** The text field matches [pattern]: `%` is any run of characters, `_` any one; ASCII letters ignore case. */
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
 
-    /** [field] marked as holding a time, for this condition: `time("createdAt") gte weekAgo`. */
+    /** [field] as a time, so the condition compares it by time: `time("due") lt dayEnd`. */
     public fun time(field: String): TimeField = TimeField(Path(field, time = true))
 
     /** The time equals [value], to the millisecond; a null [value] means the field is null or missing. */
@@ -413,18 +413,6 @@ private val List<SqlValue>.jsonArray: SqlValue
             },
         ).toString(),
     )
-
-/** This condition with the fields [times] names marked as times. */
-internal fun Where.marked(times: Set<String>): Where = when (this) {
-    is Where.Compare -> Where.Compare(path.marked(times), comparison, value)
-    is Where.In -> Where.In(path.marked(times), values)
-    is Where.IsNull -> Where.IsNull(path.marked(times))
-    is Where.IsNotNull -> Where.IsNotNull(path.marked(times))
-    is Where.Contains, is Where.ContainsAny -> this
-    is Where.And -> Where.And(left.marked(times), right.marked(times))
-    is Where.Or -> Where.Or(left.marked(times), right.marked(times))
-    is Where.Not -> Where.Not(condition.marked(times))
-}
 
 /**
  * The condition as SQL; with [inline] its values are literals instead of parameters. A [Path.time] compares with

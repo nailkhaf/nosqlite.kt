@@ -17,8 +17,9 @@ internal class Path(val field: String, val time: Boolean = false) {
 }
 
 /**
- * A field marked as holding a time, `time("createdAt")` in `where` or `orderBy`: it compares and sorts by time there,
- * as a field marked in an index does everywhere.
+ * A field marked as holding a time, an ISO 8601 text such as an [kotlin.time.Instant] stores: `time("due")` in an
+ * index, in `where` and in `orderBy`. It indexes, compares and sorts by time there, to the millisecond, however many
+ * fraction digits each value has. Without the mark the field is text.
  */
 public class TimeField internal constructor(internal val path: Path) {
     override fun toString(): String = "time($path)"
@@ -34,9 +35,6 @@ internal val Path.jsonPath: String
  */
 internal val Path.sql: String
     get() = "data ->> '$jsonPath'".let { if (time) timeOf(it) else it }
-
-/** This path, as a time when [times] names it. */
-internal fun Path.marked(times: Set<String>): Path = if (!time && field in times) Path(field, time = true) else this
 
 /** The time an ISO 8601 text [sql] expression holds, in seconds to the millisecond; null when it holds none. */
 internal fun timeOf(sql: String): String = "unixepoch($sql, 'subsec')"

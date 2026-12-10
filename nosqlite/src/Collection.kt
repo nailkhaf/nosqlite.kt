@@ -37,25 +37,22 @@ public abstract class Collection(public val name: String, public val tracked: Bo
     internal val indexes: List<Index.Many>
         field = mutableListOf()
 
-    /** The fields an index marks with [time]: every query, sort and index of this collection uses them as times. */
-    internal val times: Set<String>
-        field = mutableSetOf()
-
-    /**
-     * Marks [field] as holding a time, an ISO 8601 text such as an [kotlin.time.Instant] stores, and returns it, so
-     * it goes where an index takes a field: `index(time("due"))`, `index("deck", time("due"))`, or
-     * `index { time("due").desc }`. From then on every condition, sort and index of this collection on [field]
-     * compares by time, to the millisecond, however many fraction digits each value has.
-     */
-    protected fun time(field: String): String {
-        times += Path(field).field
-        return field
-    }
-
     /** An index on [first] and [rest], in order; with [where] only matching documents are indexed. */
     protected fun index(first: String, vararg rest: String, where: Condition? = null): Index.Many = register(
         Index.Many(this, (listOf(first) + rest).map { Order(Path(it), descending = false) }, where?.let(::where)),
     )
+
+    /**
+     * An index on the time field [first], then on [rest], in order: `index(time("due"))`. With [where] only matching
+     * documents are indexed. A time after other fields goes in a key block: `index { "deck".asc; time("due").asc }`.
+     */
+    protected fun index(first: TimeField, vararg rest: String, where: Condition? = null): Index.Many {
+        val paths = listOf(first.path) + rest.map(::Path)
+        return register(Index.Many(this, paths.map { Order(it, descending = false) }, where?.let(::where)))
+    }
+
+    /** [field] as a time, for an index on it: `index(time("due"))`. */
+    protected fun time(field: String): TimeField = TimeField(Path(field, time = true))
 
     /**
      * An index on the sort [keys] built in [OrderScope], each with its direction (`"done".asc`, `"id".desc`);
@@ -66,7 +63,6 @@ public abstract class Collection(public val name: String, public val tracked: Bo
         // SQLite indexes have no null placement, so they serve only the default one.
         val placed = orders.firstOrNull { it.placesNulls }
         require(placed == null) { "An index key can't set nullsFirst: $placed" }
-        for (order in orders) if (order.path.time) times += order.path.field
         return register(Index.Many(this, orders, where?.let(::where)))
     }
 
@@ -78,18 +74,6 @@ public abstract class Collection(public val name: String, public val tracked: Bo
 
     override fun toString(): String = "Collection($name)"
 }
-
-/** [condition] with the fields an index marks as times marked in it, so each path renders its time. */
-internal fun Collection.marked(condition: Where?): Where? =
-    if (times.isEmpty()) condition else condition?.marked(times)
-
-/** As [marked] for a condition, for [query]'s condition and sort keys. */
-internal fun Collection.marked(query: Query): Query =
-    if (times.isEmpty()) {
-        query
-    } else {
-        query.copy(condition = marked(query.condition), orderBy = query.orderBy.map { it.marked(times) })
-    }
 
 private val CollectionName = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
@@ -148,7 +132,7 @@ public suspend fun <T> Collection.firstOrNull(serializer: KSerializer<T>, query:
 
 context(_: ReadScope)
 internal suspend fun <T> Collection.list(serializer: KSerializer<T>, query: Query): List<T> =
-    withConnection { Queries.select(name, serializer, marked(query)).execute() }
+    withConnection { Queries.select(name, serializer, query).execute() }
 
 /** How many documents match [condition], or all of them without one. */
 context(_: ReadScope)
@@ -156,7 +140,7 @@ public suspend fun Collection.count(condition: Condition? = null): Long = count(
 
 context(_: ReadScope)
 internal suspend fun Collection.count(condition: Where?): Long =
-    withConnection { Queries.count(name, marked(condition)).execute() }
+    withConnection { Queries.count(name, condition).execute() }
 
 /** Whether any document matches [condition], or whether the collection has any without one. */
 context(_: ReadScope)
@@ -164,7 +148,7 @@ public suspend fun Collection.exists(condition: Condition? = null): Boolean = ex
 
 context(_: ReadScope)
 internal suspend fun Collection.exists(condition: Where?): Boolean =
-    withConnection { Queries.exists(name, marked(condition)).execute() }
+    withConnection { Queries.exists(name, condition).execute() }
 
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields
@@ -196,7 +180,7 @@ internal suspend fun <T> Collection.update(
     condition: Where?,
 ): Int {
     val json = encode(serializer, value)
-    val updated = withWriteConnection { Queries.update(name, json, merge, marked(condition)).execute() }
+    val updated = withWriteConnection { Queries.update(name, json, merge, condition).execute() }
     if (updated > 0) changed()
     return updated
 }
@@ -241,7 +225,7 @@ public suspend fun Collection.delete(condition: Condition): Int =
 
 context(_: WriteScope)
 internal suspend fun Collection.delete(condition: Where?): Int {
-    val deleted = withWriteConnection { Queries.delete(name, marked(condition)).execute() }
+    val deleted = withWriteConnection { Queries.delete(name, condition).execute() }
     if (deleted > 0) changed()
     return deleted
 }

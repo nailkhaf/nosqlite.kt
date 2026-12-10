@@ -15,9 +15,6 @@ internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Bo
         get() = "${path.sql} ${if (descending) "DESC" else "ASC"}" +
             if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
 
-    /** This key, on a time when [times] names its field. */
-    fun marked(times: Set<String>): Order = Order(path.marked(times), descending, nullsFirst)
-
     override fun toString(): String = "$path ${if (descending) "desc" else "asc"}" +
         if (placesNulls) " nulls ${if (nullsFirst) "first" else "last"}" else ""
 }
@@ -124,7 +121,7 @@ public class QueryScope internal constructor() {
 
 /**
  * Collects sort keys: `"age".desc` sorts by age, largest first; `"age".asc(nullsFirst = false)` puts nulls last.
- * `time("createdAt").desc` sorts by time a field no index marks.
+ * `time("due").desc` sorts a field holding a time by time.
  */
 @QueryDsl
 public class OrderScope internal constructor() {
@@ -143,7 +140,7 @@ public class OrderScope internal constructor() {
     /** Largest first; null and missing values come first with [nullsFirst], otherwise last. */
     public fun String.desc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = true, nullsFirst))
 
-    /** [field] marked as holding a time, for this sort: `time("createdAt").desc`. */
+    /** [field] as a time, so the key sorts by time: `time("due").desc`. */
     public fun time(field: String): TimeField = TimeField(Path(field, time = true))
 
     /** Earliest first; null and missing values come first. */
