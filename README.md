@@ -66,6 +66,8 @@ data class User(val id: Uuid, val email: String, val name: Name, val age: Int, v
 object Users : Collection("users") {
     val byAge = index("age")
     val byName = index("name.last", "name.first")
+
+    fun byLastName(last: String) = byName { "name.last" eq last }
 }
 
 val db = NoSqlite({ "app.db" }) { +Users }
@@ -83,7 +85,7 @@ db.write {
 db.read {
     val ada: User? = Users.byId(adaId).get<User>()
     val raw: JsonObject? = Users.byId(adaId).get<JsonObject>()
-    val lovelaces: List<User> = Users.byName("Lovelace").list<User>()
+    val lovelaces: List<User> = Users.byLastName("Lovelace").list<User>()
     val adults: List<User> = Users.list<User> {
         where {
             "age" gte 18
@@ -143,12 +145,29 @@ under another name is not the id.
 database opens, and a removed one dropped.
 
 Every collection also has a built-in index on `id`, exposed as `byId` (named `nsq_idx_<collection>_id`), which is not
-declared. Calling an index looks documents up by its leading fields (`Uuid` values included, `null` matching a null or
-missing field), or with no values (`Tasks.byDone()`, `Users.byId()`) matches every indexed document. Reads without
-`orderBy` follow the index's remaining keys (or their reverse with `reversed = true`) without a temp B-tree. It finds
-any number: `list<T> { }`, `count { condition }`, `exists { condition }`, `update(value)` and `delete()` return the
-documents, how many there were, or whether any matched, and `stream<T> { }` and `observe<T> { }` stream or observe
-them, as on a collection.
+declared.
+
+Calling an index with a condition block makes a lookup: the indexed documents the condition matches, read in the
+index's order. Write a function next to the index for each way it is meant to be used, so the condition that fits
+the index is written once:
+
+```kotlin
+object Cards : Collection("cards") {
+    val activeByDue = index("schedule.due", where = { "answer" neq "" })
+
+    fun activeByDue(due: Instant) = activeByDue { "schedule.due" lt due.toEpochMilliseconds() }
+}
+
+db.read { Cards.activeByDue(now).list<Card> { limit(20) } }
+```
+
+The block is required. An empty one, `Cards.activeByDue { }`, matches every indexed document, as `Users.byId()`
+matches every document, and a partial index's own `where` is part of every lookup. Reads without `orderBy` follow
+the index's keys (or their reverse with `reversed = true`), leaving out the leading keys a condition fixes with `eq`,
+so SQLite walks the index and never sorts. A lookup finds any number: `list<T> { }`, `count { condition }`,
+`exists { condition }`, `update(value)` and `delete()` return the documents, how many there were, or whether any
+matched, and `stream<T> { }` and `observe<T> { }` stream or observe them, as on a collection. Nothing ties the
+block to the index when the code compiles, so [check each function's plan](#checking-a-query-plan) once.
 
 ### Ids
 
@@ -310,11 +329,12 @@ Without `orderBy`, a collection read has an unspecified order, and equal sort ke
 as the last sort key when a stable order matters. With `Uuid.generateV7()`, `Users.byId().list<User>()` reads in
 creation order (and `Users.byId(reversed = true)` newest first) using the built-in `id` index without a temp B-tree,
 and a composite index ending in `id` (such as `val byDone = index { "done".asc; "id".desc }`) makes
-`Tasks.byDone().observe<Task>()` and `Tasks.byDone(false).list<Task>()` zero-sort without repeating the sort keys.
+`Tasks.byDone { }.observe<Task>()` and `Tasks.byDone { "done" eq false }.list<Task>()` zero-sort without repeating
+the sort keys.
 For large lists, prefer keyset pagination over `offset`:
 `Users.byId().list<User> { where { "id" gt lastId }; limit(20) }` seeks directly into the `id` index, and
-`Users.byName("Lovelace").list<User> { where { "name.first" gt "Ada" } }` seeks both columns of a
-composite index.
+`Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.list<User>()` seeks both columns of a composite
+index.
 
 `stream` returns a cold `Flow` that reads one row at a time from an open cursor, so a large result never sits in
 memory, and its collector can run other queries in the same transaction between rows. Flow operators work as usual:
@@ -338,23 +358,50 @@ its query again on every collection, in the coroutine of its transaction, so `fl
 walks every document instead of seeking the ones that match, with no index or through the whole of one.
 `sortedKeys` lists the `orderBy` keys SQLite sorts the rows by itself instead of reading an index in their order:
 none, every key, or the last ones when an index gives the order of the first. It works on a collection and on a
-lookup, and fits in tests:
+lookup.
+
+Give each lookup function one test, so a condition that doesn't fit its index fails the build:
 
 ```kotlin
-db.read {
-    val plan = Cards.explain { where { ("deck" eq deck) and ("due" lt dayEnd) }; orderBy { "due".asc } }
-    println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
-    assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))
-    assertEquals(emptyList(), plan.sortedKeys)
-    val misspelled = Cards.explain { where { ("deck" eq deck) and ("dueAt" lt dayEnd) } }
-    assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due")) // sought by "deck" only
-    val byTitle = Cards.explain { where { "deck" eq deck }; orderBy { "due".asc; "title".asc } }
-    assertEquals(listOf("title"), byTitle.sortedKeys)             // the index gives the order of "due"
+object Cards : Collection("cards") {
+    val byDeckDue = index("deck", "due")
+
+    fun dueIn(deck: String, before: Long) = byDeckDue { ("deck" eq deck) and ("due" lt before) }
+}
+
+@Test
+fun `dueIn reads through its index`() = runTest {
+    val plan = db.read { Cards.dueIn("kotlin", dayEnd).explain() }
+
+    println(plan)                                           // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
+    assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))  // it seeks the matching cards by both keys
+    assertEquals(emptyList(), plan.sortedKeys)              // and reads them in the index's order
 }
 ```
 
-A query reads through an index when its condition or sort uses the indexed field, written the same way, whether
-or not it goes through a lookup.
+The same checks catch the usual mistakes, on a lookup or on a plain query:
+
+```kotlin
+db.read {
+    // A misspelled first key: the lookup still reads in index order, but walks the whole index to filter.
+    assertTrue(Cards.byDeckDue { "dek" eq "kotlin" }.explain().scansTable)
+
+    // A misspelled second key: the index is sought by "deck" only, and the rest is filtered row by row.
+    val misspelled = Cards.byDeckDue { ("deck" eq "kotlin") and ("dueAt" lt dayEnd) }.explain()
+    assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due"))
+
+    // No index starts with "due": SQLite reads every card. An `index("due")` fixes it.
+    assertTrue(Cards.explain { where { "due" lt dayEnd } }.scansTable)
+
+    // The index can't serve this order: SQLite sorts the deck's cards. `index("deck", "note")` fixes it.
+    val sorted = Cards.explain { where { "deck" eq "kotlin" }; orderBy { "note".asc } }
+    assertEquals(listOf("note"), sorted.sortedKeys)
+}
+```
+
+A read of everything in an index's order, such as `Cards.byDeckDue { }.list<Card>()`, scans by design: check only
+`sortedKeys` there. A query reads through an index when its condition or sort uses the indexed field, written the
+same way, whether or not it goes through a lookup.
 
 ### Observing
 

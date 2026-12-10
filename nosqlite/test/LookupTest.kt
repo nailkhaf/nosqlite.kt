@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 import kotlin.test.Test
 import kotlin.uuid.Uuid
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -36,6 +35,10 @@ internal class LookupTest {
             "age".asc
             "id".desc
         }
+
+        fun byAge(age: Int) = byAge { "age" eq age }
+
+        fun olderThan(age: Int) = byAge { "age" gt age }
     }
 
     @Serializable
@@ -86,10 +89,10 @@ internal class LookupTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(ada), Users.byNickname("countess").list<User>())
-            assertEquals(emptyList(), Users.byNickname("amazing").list<User>())
-            assertTrue(Users.byNickname("countess").exists())
-            assertFalse(Users.byNickname("amazing").exists())
+            assertEquals(listOf(ada), Users.byNickname { "nickname" eq "countess" }.list<User>())
+            assertEquals(emptyList(), Users.byNickname { "nickname" eq "amazing" }.list<User>())
+            assertTrue(Users.byNickname { "nickname" eq "countess" }.exists())
+            assertFalse(Users.byNickname { "nickname" eq "amazing" }.exists())
         }
     }
 
@@ -114,13 +117,13 @@ internal class LookupTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(ada, grace, byron), Users.byAge(36).list<User>())
-            assertEquals(3, Users.byAge(36).count())
-            assertTrue(Users.byAge(36).exists())
-            assertEquals(listOf(grace), Users.byActive(false).list<User>())
-            assertEquals(emptyList(), Users.byAge(99).list<User>())
-            assertEquals(0, Users.byAge(99).count())
-            assertFalse(Users.byAge(99).exists())
+            assertEquals(listOf(ada, grace, byron), Users.byAge { "age" eq 36 }.list<User>())
+            assertEquals(3, Users.byAge { "age" eq 36 }.count())
+            assertTrue(Users.byAge { "age" eq 36 }.exists())
+            assertEquals(listOf(grace), Users.byActive { "active" eq false }.list<User>())
+            assertEquals(emptyList(), Users.byAge { "age" eq 99 }.list<User>())
+            assertEquals(0, Users.byAge { "age" eq 99 }.count())
+            assertFalse(Users.byAge { "age" eq 99 }.exists())
         }
     }
 
@@ -129,12 +132,12 @@ internal class LookupTest {
         val db = database()
 
         db.read {
-            assertEquals(2, Users.byAge(36).count { "active" eq true })
-            assertEquals(1, Users.byAge(36).count { "name.last" eq "Hopper" })
-            assertEquals(0, Users.byNickname("amazing").count { "age" eq 36 })
-            assertTrue(Users.byAge(36).exists { "active" eq true })
-            assertFalse(Users.byAge(36).exists { "name.last" eq "Turing" })
-            assertFalse(Users.byNickname("amazing").exists { "age" eq 36 })
+            assertEquals(2, Users.byAge { "age" eq 36 }.count { "active" eq true })
+            assertEquals(1, Users.byAge { "age" eq 36 }.count { "name.last" eq "Hopper" })
+            assertEquals(0, Users.byNickname { "nickname" eq "amazing" }.count { "age" eq 36 })
+            assertTrue(Users.byAge { "age" eq 36 }.exists { "active" eq true })
+            assertFalse(Users.byAge { "age" eq 36 }.exists { "name.last" eq "Turing" })
+            assertFalse(Users.byNickname { "nickname" eq "amazing" }.exists { "age" eq 36 })
         }
     }
 
@@ -145,10 +148,13 @@ internal class LookupTest {
         db.read {
             assertEquals(
                 listOf(grace, ada),
-                Users.byAge(36).list<User> { orderBy { "name.last".asc; "id".asc }; limit(2) },
+                Users.byAge { "age" eq 36 }.list<User> { orderBy { "name.last".asc; "id".asc }; limit(2) },
             )
-            assertEquals(listOf(byron), Users.byAge(36).list<User> { where { "name.first" eq "Byron" } })
-            assertEquals(listOf(byron, grace), Users.byAge(36).list<User> { orderBy { "id".asc }; offset(1) })
+            assertEquals(listOf(byron), Users.byAge { "age" eq 36 }.list<User> { where { "name.first" eq "Byron" } })
+            assertEquals(
+                listOf(byron, grace),
+                Users.byAge { "age" eq 36 }.list<User> { orderBy { "id".asc }; offset(1) },
+            )
         }
     }
 
@@ -159,29 +165,29 @@ internal class LookupTest {
         db.read {
             assertEquals(ada, Users.byId().firstOrNull<User>())
             assertEquals(grace, Users.byId(reversed = true).firstOrNull<User>())
-            assertEquals(byron, Users.byAge(36).firstOrNull<User> { where { "name.first" eq "Byron" } })
-            assertEquals(null, Users.byAge(99).firstOrNull<User>())
-            assertEquals(grace, Users.byAge(36).firstOrNull(User.serializer()) { orderBy { "id".desc } })
+            assertEquals(byron, Users.byAge { "age" eq 36 }.firstOrNull<User> { where { "name.first" eq "Byron" } })
+            assertEquals(null, Users.byAge { "age" eq 99 }.firstOrNull<User>())
+            assertEquals(grace, Users.byAge { "age" eq 36 }.firstOrNull(User.serializer()) { orderBy { "id".desc } })
         }
     }
 
     @Test
-    fun `leading values of a composite index find its prefix in index order`() = runTest {
+    fun `eq on the leading keys of a composite index finds its prefix in index order`() = runTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(ada, byron), Users.byName("Lovelace").list<User>())
-            assertEquals(listOf(byron, ada), Users.byName("Lovelace", reversed = true).list<User>())
-            assertEquals(listOf(ada), Users.byName("Lovelace", "Ada").list<User>())
-            assertEquals(listOf(grace, byron, ada), Users.byAgeNewest(36).list<User>())
-            assertEquals(listOf(ada, byron, grace), Users.byAgeNewest(36, reversed = true).list<User>())
+            assertEquals(listOf(ada, byron), Users.byName { "name.last" eq "Lovelace" }.list<User>())
+            assertEquals(listOf(byron, ada), Users.byName(reversed = true) { "name.last" eq "Lovelace" }.list<User>())
+            assertEquals(listOf(ada), Users.byName { "name.last" eq "Lovelace"; "name.first" eq "Ada" }.list<User>())
+            assertEquals(listOf(grace, byron, ada), Users.byAgeNewest { "age" eq 36 }.list<User>())
+            assertEquals(listOf(ada, byron, grace), Users.byAgeNewest(reversed = true) { "age" eq 36 }.list<User>())
         }
 
         for (lookup in listOf(
-            Users.byName("Lovelace"),
-            Users.byName("Lovelace", reversed = true),
-            Users.byAgeNewest(36),
-            Users.byAgeNewest(36, reversed = true),
+            Users.byName { "name.last" eq "Lovelace" },
+            Users.byName(reversed = true) { "name.last" eq "Lovelace" },
+            Users.byAgeNewest { "age" eq 36 },
+            Users.byAgeNewest(reversed = true) { "age" eq 36 },
         )) {
             val plan = db.read { lookup.explain() }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
@@ -190,22 +196,22 @@ internal class LookupTest {
     }
 
     @Test
-    fun `calling an index with no values reads every indexed document in index order`() = runTest {
+    fun `an empty block reads and writes every indexed document in index order`() = runTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(grace, ada, byron, alan), Users.byName().list<User>())
-            assertEquals(listOf(alan, byron, ada, grace), Users.byName(reversed = true).list<User>())
-            assertEquals(listOf(grace, byron, ada, alan), Users.byAgeNewest().list<User>())
-            assertEquals(listOf(alan, ada, byron, grace), Users.byAgeNewest(reversed = true).list<User>())
+            assertEquals(listOf(grace, ada, byron, alan), Users.byName { }.list<User>())
+            assertEquals(listOf(alan, byron, ada, grace), Users.byName(reversed = true) { }.list<User>())
+            assertEquals(listOf(grace, byron, ada, alan), Users.byAgeNewest { }.list<User>())
+            assertEquals(listOf(alan, ada, byron, grace), Users.byAgeNewest(reversed = true) { }.list<User>())
             assertEquals(listOf(ada, alan, byron, grace), Users.byId().list<User>())
             assertEquals(listOf(grace, byron, alan, ada), Users.byId(reversed = true).list<User>())
             // Partial index: active only. Null nicknames sort before "countess". Equal nulls keep rowid order
             // here because a competing byActive index forces a temp B-tree for ORDER BY (see Nicknames test).
-            assertEquals(listOf(alan, byron, ada), Users.byNickname().list<User>())
-            assertEquals(listOf(ada, alan, byron), Users.byNickname(reversed = true).list<User>())
-            assertEquals(3, Users.byNickname().count())
-            assertTrue(Users.byNickname().exists())
+            assertEquals(listOf(alan, byron, ada), Users.byNickname { }.list<User>())
+            assertEquals(listOf(ada, alan, byron), Users.byNickname(reversed = true) { }.list<User>())
+            assertEquals(3, Users.byNickname { }.count())
+            assertTrue(Users.byNickname { }.exists())
             assertEquals(4, Users.byId().count())
             assertTrue(Users.byId().exists())
             assertEquals(
@@ -215,10 +221,10 @@ internal class LookupTest {
         }
 
         for (lookup in listOf(
-            Users.byName(),
-            Users.byName(reversed = true),
-            Users.byAgeNewest(),
-            Users.byAgeNewest(reversed = true),
+            Users.byName { },
+            Users.byName(reversed = true) { },
+            Users.byAgeNewest { },
+            Users.byAgeNewest(reversed = true) { },
             Users.byId(),
             Users.byId(reversed = true),
         )) {
@@ -228,7 +234,7 @@ internal class LookupTest {
         }
 
         db.write {
-            assertEquals(3, Users.byNickname().delete())
+            assertEquals(3, Users.byNickname { }.delete())
             assertEquals(1, Users.byId().delete())
         }
         assertEquals(0, db.read { Users.count() })
@@ -242,13 +248,13 @@ internal class LookupTest {
         }
 
         db.read {
-            assertEquals(listOf(alan, byron, ada), Nicknames.byNickname().list<User>())
+            assertEquals(listOf(alan, byron, ada), Nicknames.byNickname { }.list<User>())
             // Index-backed reverse walk flips equal-key (null nickname) ties; see Users.byNickname when a
             // competing index forces a temp B-tree and keeps rowid order instead.
-            assertEquals(listOf(ada, byron, alan), Nicknames.byNickname(reversed = true).list<User>())
+            assertEquals(listOf(ada, byron, alan), Nicknames.byNickname(reversed = true) { }.list<User>())
         }
 
-        for (lookup in listOf(Nicknames.byNickname(), Nicknames.byNickname(reversed = true))) {
+        for (lookup in listOf(Nicknames.byNickname { }, Nicknames.byNickname(reversed = true) { })) {
             val plan = db.read { lookup.explain() }
             assertTrue(Nicknames.byNickname.name in plan.toString(), "$plan")
             assertEquals(emptyList(), plan.sortedKeys, "$plan")
@@ -256,7 +262,7 @@ internal class LookupTest {
     }
 
     @Test
-    fun `an index lookup accepts Uuid values`() = runTest {
+    fun `an index lookup compares Uuid values`() = runTest {
         val db = NoSqlite { +Notes }
         val first = Note(uuid("note"), ada.id, "hi")
         val second = Note(uuid("note-2"), alan.id, "bye")
@@ -266,19 +272,19 @@ internal class LookupTest {
         }
 
         db.read {
-            assertEquals(listOf(first), Notes.byOwner(ada.id).list<Note>())
-            assertTrue(Notes.byOwner(ada.id).exists())
-            assertFalse(Notes.byOwner(uuid("nobody")).exists())
+            assertEquals(listOf(first), Notes.byOwner { "ownerId" eq ada.id }.list<Note>())
+            assertTrue(Notes.byOwner { "ownerId" eq ada.id }.exists())
+            assertFalse(Notes.byOwner { "ownerId" eq uuid("nobody") }.exists())
         }
     }
 
     @Test
-    fun `a null value finds null and missing fields`() = runTest {
+    fun `eq null in a lookup finds null and missing fields`() = runTest {
         val db = database()
 
         db.read {
-            assertEquals(listOf(alan, byron), Users.byNick(null).list<User>())
-            assertEquals(2, Users.byNick(null).count())
+            assertEquals(listOf(alan, byron), Users.byNick { "nickname" eq null }.list<User>())
+            assertEquals(2, Users.byNick { "nickname" eq null }.count())
         }
     }
 
@@ -287,10 +293,10 @@ internal class LookupTest {
         val db = database()
 
         db.write {
-            assertEquals(1, Users.byActive(false).update(grace.copy(age = 50)))
-            assertEquals(1, Users.byActive(false).update(grace.copy(age = 51), merge = false))
-            assertEquals(0, Users.byAge(99).delete())
-            assertEquals(1, Users.byAge(41).delete())
+            assertEquals(1, Users.byActive { "active" eq false }.update(grace.copy(age = 50)))
+            assertEquals(1, Users.byActive { "active" eq false }.update(grace.copy(age = 51), merge = false))
+            assertEquals(0, Users.byAge { "age" eq 99 }.delete())
+            assertEquals(1, Users.byAge { "age" eq 41 }.delete())
         }
 
         assertEquals(listOf(ada, grace.copy(age = 51), byron), db.read { Users.list<User>() })
@@ -299,7 +305,7 @@ internal class LookupTest {
     @Test
     fun `a lookup reads through its index`() = runTest {
         val db = database()
-        val plan = db.read { Users.byName("Lovelace").explain { limit(1) } }
+        val plan = db.read { Users.byName { "name.last" eq "Lovelace" }.explain { limit(1) } }
 
         assertTrue(Users.byName.name in plan.toString(), "$plan")
     }
@@ -327,30 +333,70 @@ internal class LookupTest {
     }
 
     @Test
-    fun `a lookup takes at most one value per field and plain values only`() {
-        val many = assertFailsWith<IllegalArgumentException> { Users.byName("Lovelace", "Ada", "King") }
-        val type = assertFailsWith<IllegalArgumentException> { Users.byAge('a') }
-        val float = assertFailsWith<IllegalArgumentException> { Users.byAge(0.1f) }
+    fun `a function next to an index names how the index is used`() = runTest {
+        val db = database()
 
-        assertEquals("index users(name.last, name.first) takes at most 2 values, not 3", many.message)
-        assertEquals("Unsupported value: Char", type.message)
-        assertEquals(FLOAT_IS_NOT_AN_SQL_REAL, float.message)
+        db.read {
+            assertEquals(listOf(ada, grace, byron), Users.byAge(36).list<User>())
+            assertEquals(listOf(alan), Users.olderThan(36).list<User>())
+            assertEquals(1, Users.olderThan(36).count())
+            assertEquals(listOf(grace), Users.byAge(36).list<User> { where { "active" eq false } })
+        }
+
+        for (lookup in listOf(Users.byAge(36), Users.olderThan(36))) {
+            val plan = db.read { lookup.explain() }
+            assertFalse(plan.scansTable, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
+        }
     }
 
     @Test
-    fun `a lookup rejects NaN and infinite numbers`() {
-        assertFailsWith<IllegalArgumentException> { Users.byAge(Double.NaN) }
-        assertFailsWith<IllegalArgumentException> { Users.byAge(Double.NEGATIVE_INFINITY) }
+    fun `a range in a lookup reads its slice of the index in index order`() = runTest {
+        val db = database()
+
+        db.read {
+            assertEquals(
+                listOf(ada, byron, alan),
+                Users.byName { "name.last" gte "I"; "name.last" lt "U" }.list<User>(),
+            )
+            assertEquals(listOf(alan, byron, ada), Users.byName(reversed = true) { "name.last" gt "I" }.list<User>())
+            assertEquals(listOf(byron), Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.list<User>())
+            assertEquals(listOf(ada), Users.byName { "name.first" eq "Ada" }.list<User>())
+        }
     }
 
     @Test
-    fun `a lookup reads as its index and values`() {
+    fun `a lookup in index order never sorts`() = runTest {
+        val db = database()
+        val plans = db.read {
+            listOf(
+                Users.byName { "name.last" gt "I" }.explain(),
+                Users.byName(reversed = true) { "name.last" gt "I" }.explain(),
+                Users.byName { "name.last" gte "I"; "name.last" lt "U" }.explain(),
+                Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.explain(),
+                Users.byName { "name.last" eq "Lovelace"; "name.first" eq "Ada" }.explain(),
+                Users.byName { ("name.last" eq "Lovelace") or ("name.last" eq "Turing") }.explain(),
+                Users.byNick { "nickname" eq null }.explain(),
+                // A condition of the read fixes a key as one of the lookup does.
+                Users.byName { }.explain { where { "name.last" eq "Lovelace" } },
+                Users.byName { }.explain { where { "name.last" eq "Lovelace" }; limit(1) },
+            )
+        }
+
+        for (plan in plans) {
+            assertFalse(plan.scansTable, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
+        }
+    }
+
+    @Test
+    fun `a lookup reads as its index and condition`() {
         assertEquals(
-            "index users(name.last, name.first) = ['Lovelace', NULL]",
-            Users.byName("Lovelace", null).toString(),
+            "index users(name.last, name.first): data ->> '$.name.last' = 'Lovelace'",
+            Users.byName { "name.last" eq "Lovelace" }.toString(),
         )
-        assertEquals("index users(name.last, name.first)", Users.byName().toString())
-        assertEquals("index users(name.last, name.first) reversed", Users.byName(reversed = true).toString())
+        assertEquals("index users(name.last, name.first)", Users.byName { }.toString())
+        assertEquals("index users(name.last, name.first) reversed", Users.byName(reversed = true) { }.toString())
         assertEquals("users id ${ada.id}", Users.byId(ada.id).toString())
     }
 }

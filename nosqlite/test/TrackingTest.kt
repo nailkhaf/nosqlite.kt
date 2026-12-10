@@ -198,9 +198,9 @@ internal class TrackingTest {
             Contacts.insert(alan)
             Contacts.insert(grace)
         }
-        assertEquals(2, db.write { Contacts.byAge(36).update(buildJsonObject { put("age", 99) }) })
-        assertEquals(1, db.write { Contacts.byAge(41).update(renamed, merge = false) })
-        assertEquals(2, db.write { Contacts.byAge(99).delete() })
+        assertEquals(2, db.write { Contacts.byAge { "age" eq 36 }.update(buildJsonObject { put("age", 99) }) })
+        assertEquals(1, db.write { Contacts.byAge { "age" eq 41 }.update(renamed, merge = false) })
+        assertEquals(2, db.write { Contacts.byAge { "age" eq 99 }.delete() })
 
         assertEquals(
             setOf(
@@ -227,7 +227,7 @@ internal class TrackingTest {
             assertEquals(0, Contacts.update(ada, merge = false) { "id" eq uuid("nobody").toString() })
             assertEquals(0, Contacts.delete { "id" eq uuid("nobody").toString() })
             assertEquals(false, Contacts.byId(uuid("nobody")).delete())
-            assertEquals(0, Contacts.byAge(1).delete())
+            assertEquals(0, Contacts.byAge { "age" eq 1 }.delete())
         }
 
         assertEquals(listOf(inserted(ada)), changes(db))

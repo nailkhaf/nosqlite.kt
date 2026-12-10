@@ -12,4 +12,10 @@ internal object Tasks : Collection("tasks") {
         "done".asc
         "id".desc
     }
+
+    /** Every task: open ones first, newest first within each group. */
+    fun openFirst() = byDone { }
+
+    /** The tasks that are done. */
+    fun done() = byDone { "done" eq true }
 }

@@ -80,7 +80,7 @@ internal class StreamingTest {
     fun `stream of a lookup reads the documents found`() = runTest {
         val db = database()
 
-        val thirty = db.read { Users.byAge(30).stream<User>(byId).toList() }
+        val thirty = db.read { Users.byAge { "age" eq 30 }.stream<User>(byId).toList() }
 
         assertEquals(users.filter { it.age == 30 }.sortedBy { it.id }, thirty)
     }

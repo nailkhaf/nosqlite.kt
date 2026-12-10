@@ -16,7 +16,7 @@ class TaskRepository(location: Location) {
     private val db = NoSqlite(location) { +Tasks }
 
     /** Open tasks first, newest first within each group. */
-    val tasks: Flow<List<Task>> = with(db) { Tasks.byDone().observe<Task>() }
+    val tasks: Flow<List<Task>> = with(db) { Tasks.openFirst().observe<Task>() }
 
     // Uuid.generateV7() is still experimental.
     @OptIn(ExperimentalUuidApi::class)
@@ -33,6 +33,6 @@ class TaskRepository(location: Location) {
     }
 
     suspend fun clearDone() {
-        db.write { Tasks.byDone(true).delete() }
+        db.write { Tasks.done().delete() }
     }
 }
