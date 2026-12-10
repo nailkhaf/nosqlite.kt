@@ -22,7 +22,7 @@ three jobs:
 | Android build | Linux | `./kotlin build -p android`: main and test sources compile for Android |
 | iOS tests | macOS | `./kotlin test -p iosSimulatorArm64`: the common tests on the iOS simulator; `./kotlin build -p iosArm64 -m nosqlite`: the library compiles for iOS devices |
 
-Android is build-only for now. Kotlin toolchain 0.14.1 runs Android tests on the host JVM, and the Android artifact
+Android is build-only for now. Kotlin toolchain 0.15.0 runs Android tests on the host JVM, and the Android artifact
 of `androidx.sqlite:sqlite-bundled` ships `libsqliteJni` only for Android ABIs, so it can't load there; the
 toolchain has no device or instrumented test runner yet. The same common tests run on the JVM and the iOS simulator.
 
@@ -31,9 +31,9 @@ requests compile incrementally; only `main` saves it.
 
 ## Updating dependencies
 
-Versions are in `libs.versions.toml`, the Kotlin version in each `module.yaml`, and the toolchain in the `kotlin` and
-`kotlin.bat` wrappers. An update of `androidx.sqlite` bundles another SQLite, and two parts of the library read text
-that SQLite doesn't promise to keep:
+Versions are in `libs.versions.toml`, the Kotlin version in `kotlin.module-template.yaml` (applied by every module),
+and the toolchain in the `kotlin` and `kotlin.bat` wrappers (`./kotlin update`). An update of `androidx.sqlite`
+bundles another SQLite, and two parts of the library read text that SQLite doesn't promise to keep:
 
 - `mapErrors` (`Collection.kt`) turns SQLite's error messages into typed `NoSqliteException`s. `IdTest`, `WriteTest`,
   `StorageTest`, `ObserveTest` and `ConnectionPoolTest` pin each message it reads.

@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64 ]
 
 apply:
+  - //kotlin.module-template.yaml
   - //publishing.module-template.yaml
 
 dependencies:
@@ -26,7 +27,6 @@ settings:
   kotlin:
     freeCompilerArgs:
       - -Xexplicit-api=strict
-    version: 2.4.21
     optIns:
       - kotlin.ExperimentalStdlibApi
       - kotlin.time.ExperimentalTime

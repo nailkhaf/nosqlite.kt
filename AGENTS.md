@@ -23,13 +23,13 @@ user guide, CONTRIBUTING.md covers build, CI and releasing.
   two identical.
 - `samples/todo/`: a Compose Multiplatform sample app (`shared`, `androidApp`, `iosApp`, `jvmApp`). `shared` has
   `TaskRepositoryTest`.
-- `project.yaml` lists the modules, `libs.versions.toml` the dependency versions, `publishing.module-template.yaml` the
-  Maven Central coordinates and version.
+- `project.yaml` lists the modules, `libs.versions.toml` the dependency versions, `kotlin.module-template.yaml` the
+  Kotlin version every module applies, `publishing.module-template.yaml` the Maven Central coordinates and version.
 - `.github/workflows/ci.yml` (PR and main checks), `.github/workflows/release.yml` (publishing on a `v*` tag).
 
 ## Build and test
 
-The build tool is the Kotlin toolchain through the `./kotlin` wrapper (pinned 0.14.1). It downloads itself on first
+The build tool is the Kotlin toolchain through the `./kotlin` wrapper (pinned 0.15.0). It downloads itself on first
 use; there is no Gradle build file. Run from the repo root.
 
 | You changed | Run | Where |
