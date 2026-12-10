@@ -9,8 +9,15 @@ import kotlin.uuid.Uuid
 
 /** A filter on documents, built in [WhereScope]. */
 public sealed class Where {
-    internal class Compare(val path: Path, val comparison: Comparison, val value: SqlValue) : Where()
-    internal class In(val path: Path, val values: List<SqlValue>) : Where()
+    // [wrap] is the SQL around each value: none, or the same reading of a time that a [TimePath] gives its field.
+    internal class Compare(
+        val path: Path,
+        val comparison: Comparison,
+        val value: SqlValue,
+        val wrap: (String) -> String = { it },
+    ) : Where()
+
+    internal class In(val path: Path, val values: List<SqlValue>, val wrap: (String) -> String = { it }) : Where()
     internal class IsNull(val path: Path) : Where()
     internal class IsNotNull(val path: Path) : Where()
     internal class Contains(val path: Path, val values: List<SqlValue>) : Where()
@@ -278,25 +285,25 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     public fun time(field: String): TimePath = TimePath(field)
 
     /** The time equals [value], to the millisecond; a null [value] means the field is null or missing. */
-    public infix fun TimePath.eq(value: Instant?): Where = equal(this, value?.sqlTime)
+    public infix fun TimePath.eq(value: Instant?): Where = equal(this, value?.sqlText, ::timeOf)
 
     /** The time is present and not [value], to the millisecond; a null [value] means present and not null. */
-    public infix fun TimePath.neq(value: Instant?): Where = notEqual(this, value?.sqlTime)
+    public infix fun TimePath.neq(value: Instant?): Where = notEqual(this, value?.sqlText, ::timeOf)
 
     /** The time is after [value]. */
-    public infix fun TimePath.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlTime)
+    public infix fun TimePath.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlText, ::timeOf)
 
     /** The time is [value] or after. */
-    public infix fun TimePath.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlTime)
+    public infix fun TimePath.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlText, ::timeOf)
 
     /** The time is before [value]. */
-    public infix fun TimePath.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlTime)
+    public infix fun TimePath.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlText, ::timeOf)
 
     /** The time is [value] or before. */
-    public infix fun TimePath.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlTime)
+    public infix fun TimePath.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlText, ::timeOf)
 
     /** The time equals one of [values], to the millisecond; none matches nothing. */
-    public infix fun TimePath.isIn(values: Iterable<Instant>): Where = oneOf(this, values.map { it.sqlTime })
+    public infix fun TimePath.isIn(values: Iterable<Instant>): Where = oneOf(this, values.map { it.sqlText }, ::timeOf)
 
     /** Both conditions hold. */
     public infix fun Where.and(other: Where): Where = combine(this, other, Where::And)
@@ -341,22 +348,23 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     private fun compare(field: String, comparison: Comparison, value: SqlValue): Where =
         compare(Path(field), comparison, value)
 
-    private fun compare(path: Path, comparison: Comparison, value: SqlValue): Where =
-        add(Where.Compare(path, comparison, value))
+    private fun compare(path: Path, comparison: Comparison, value: SqlValue, wrap: (String) -> String = { it }): Where =
+        add(Where.Compare(path, comparison, value, wrap))
 
     private fun equal(field: String, value: SqlValue?): Where = equal(Path(field), value)
 
-    private fun equal(path: Path, value: SqlValue?): Where =
-        if (value == null) add(Where.IsNull(path)) else compare(path, Comparison.Eq, value)
+    private fun equal(path: Path, value: SqlValue?, wrap: (String) -> String = { it }): Where =
+        if (value == null) add(Where.IsNull(path)) else compare(path, Comparison.Eq, value, wrap)
 
     private fun notEqual(field: String, value: SqlValue?): Where = notEqual(Path(field), value)
 
-    private fun notEqual(path: Path, value: SqlValue?): Where =
-        if (value == null) add(Where.IsNotNull(path)) else compare(path, Comparison.Neq, value)
+    private fun notEqual(path: Path, value: SqlValue?, wrap: (String) -> String = { it }): Where =
+        if (value == null) add(Where.IsNotNull(path)) else compare(path, Comparison.Neq, value, wrap)
 
     private fun oneOf(field: String, values: List<SqlValue>): Where = oneOf(Path(field), values)
 
-    private fun oneOf(path: Path, values: List<SqlValue>): Where = add(Where.In(path, values))
+    private fun oneOf(path: Path, values: List<SqlValue>, wrap: (String) -> String = { it }): Where =
+        add(Where.In(path, values, wrap))
 
     private fun allOf(field: String, values: List<SqlValue>): Where = add(Where.Contains(Path(field), values))
 
@@ -400,9 +408,6 @@ private val Uuid.sqlText: SqlValue get() = SqlValue.Text(toString())
 
 private val Instant.sqlText: SqlValue get() = SqlValue.Text(toString())
 
-/** The time as SQLite reads it from its text, so both sides of a comparison with a [TimePath] round alike. */
-private val Instant.sqlTime: SqlValue get() = SqlValue.Time(toString())
-
 private val List<SqlValue>.jsonArray: SqlValue
     get() = SqlValue.Text(
         JsonArray(
@@ -412,7 +417,6 @@ private val List<SqlValue>.jsonArray: SqlValue
                     is SqlValue.Integer -> JsonPrimitive(it.value)
                     is SqlValue.Real -> JsonPrimitive(it.value)
                     SqlValue.Null -> JsonNull
-                    is SqlValue.Time -> JsonPrimitive(it.value)
                 }
             },
         ).toString(),
@@ -420,21 +424,19 @@ private val List<SqlValue>.jsonArray: SqlValue
 
 /** The condition as SQL; with [inline] its values are literals instead of parameters. */
 internal fun Where.render(inline: Boolean = false): Fragment {
-    fun value(value: SqlValue): Fragment =
-        if (inline) Fragment(value.literal) else Fragment(value.sql("?"), listOf(value))
+    fun value(value: SqlValue, wrap: (String) -> String = { it }): Fragment =
+        if (inline) Fragment(wrap(value.literal)) else Fragment(wrap("?"), listOf(value))
 
     return when (this) {
-        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(value)
+        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(value, wrap)
 
         is Where.In ->
             when {
                 values.isEmpty() -> Fragment("0 = 1")
-                inline -> values.map(::value).joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
+                inline -> values.map { value(it, wrap) }
+                    .joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
                 // One parameter however many values, so SQLite's limit on parameters never applies.
-                else -> Fragment(
-                    "${path.sql} IN (SELECT ${values.first().sql("value")} FROM json_each(?))",
-                    listOf(values.jsonArray),
-                )
+                else -> Fragment("${path.sql} IN (SELECT ${wrap("value")} FROM json_each(?))", listOf(values.jsonArray))
             }
 
         is Where.IsNull -> Fragment("${path.sql} IS NULL")

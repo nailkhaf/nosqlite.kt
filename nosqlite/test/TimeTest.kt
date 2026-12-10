@@ -163,6 +163,22 @@ internal class TimeTest {
     }
 
     @Test
+    fun `a time condition wraps its values as parameters and as literals`() {
+        val due = "unixepoch(data ->> '$.due', 'subsec')"
+
+        val before = where { time("due") lt milli }
+        assertEquals("$due < unixepoch(?, 'subsec')", before.render().sql)
+        assertEquals("$due < unixepoch('2026-12-09T09:00:00.481Z', 'subsec')", before.render(inline = true).sql)
+
+        val oneOf = where { time("due") isIn listOf(zero, second) }
+        assertEquals("$due IN (SELECT unixepoch(value, 'subsec') FROM json_each(?))", oneOf.render().sql)
+        assertEquals(
+            "$due IN (unixepoch('2026-12-09T09:00:00Z', 'subsec'), unixepoch('2026-12-09T09:00:01Z', 'subsec'))",
+            oneOf.render(inline = true).sql,
+        )
+    }
+
+    @Test
     fun `a time condition works in count exists update and delete`() = runTest {
         val db = database()
 
