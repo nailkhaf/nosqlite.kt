@@ -28,15 +28,15 @@ public class TimeField internal constructor(internal val path: Path) {
 internal val Path.jsonPath: String
     get() = "$.$field"
 
-/** The SQL value at this path, `->>` so it compares, orders and indexes as an SQL value. */
+/**
+ * The SQL value at this path, `->>` so it compares, orders and indexes as an SQL value; for a [Path.time] the seconds
+ * SQLite reads from its text: [timeOf] the value.
+ */
 internal val Path.sql: String
-    get() = "data ->> '$jsonPath'"
+    get() = "data ->> '$jsonPath'".let { if (time) timeOf(it) else it }
 
-/** Whether this path holds a time: marked where it was written, or by the collection's [times]. */
-internal fun Path.isTime(times: Set<String>): Boolean = time || field in times
-
-/** [sql], or for a time the seconds SQLite reads from the text, to the millisecond: [timeOf] the value. */
-internal fun Path.sql(times: Set<String>): String = if (isTime(times)) timeOf(sql) else sql
+/** This path, as a time when [times] names it. */
+internal fun Path.marked(times: Set<String>): Path = if (!time && field in times) Path(field, time = true) else this
 
 /** The time an ISO 8601 text [sql] expression holds, in seconds to the millisecond; null when it holds none. */
 internal fun timeOf(sql: String): String = "unixepoch($sql, 'subsec')"

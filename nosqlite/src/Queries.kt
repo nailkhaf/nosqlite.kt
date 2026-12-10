@@ -65,27 +65,20 @@ internal object Queries {
 
     fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
 
-    fun <T> select(
-        collection: String,
-        times: Set<String>,
-        serializer: KSerializer<T>,
-        query: Query,
-    ): Statement<Unit, List<T>> =
-        selectSql(collection, times, query).statement(rows { decode(collection, serializer, this) })
+    fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
+        selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
 
-    /** The read of [query]; [times] are the collection's time fields. */
-    fun selectSql(collection: String, times: Set<String>, query: Query): Fragment {
+    fun selectSql(collection: String, query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
             .takeIf { it.isNotEmpty() }
-            ?.joinToString(", ", prefix = " ORDER BY ") { it.sql(times) }
+            ?.joinToString(", ", prefix = " ORDER BY ") { it.sql }
             .orEmpty()
         val page = Fragment(
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
-        val select = Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}")
-        return select + where(query.condition, times) + page
+        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page
     }
 
     /**
@@ -118,33 +111,27 @@ internal object Queries {
         return "json_object(${members.joinToString(", ")})"
     }
 
-    fun count(collection: String, times: Set<String>, condition: Where?): Statement<Unit, Long> =
-        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition, times) + ";").statement {
+    fun count(collection: String, condition: Where?): Statement<Unit, Long> =
+        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition) + ";").statement {
             check(step()) { "count(*) returned no row" }
             getLong(0)
         }
 
-    fun exists(collection: String, times: Set<String>, condition: Where?): Statement<Unit, Boolean> =
-        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition, times) + ");").statement {
+    fun exists(collection: String, condition: Where?): Statement<Unit, Boolean> =
+        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition) + ");").statement {
             check(step()) { "EXISTS returned no row" }
             getLong(0) != 0L
         }
 
     /** Applies the JSON as a merge patch to every match when [merge], or stores it as each whole document. */
-    fun update(
-        collection: String,
-        times: Set<String>,
-        json: String,
-        merge: Boolean,
-        condition: Where?,
-    ): Statement<Unit, Int> {
+    fun update(collection: String, json: String, merge: Boolean, condition: Where?): Statement<Unit, Int> {
         val value = if (merge) "jsonb_patch(data, ?)" else "jsonb(?)"
         return (Fragment("UPDATE ${table(collection)} SET data = $value", listOf(SqlValue.Text(json))) +
-            where(condition, times) + RETURNING).statement(countRows)
+            where(condition) + RETURNING).statement(countRows)
     }
 
-    fun delete(collection: String, times: Set<String>, condition: Where?): Statement<Unit, Int> =
-        (Fragment("DELETE FROM ${table(collection)}") + where(condition, times) + RETURNING).statement(countRows)
+    fun delete(collection: String, condition: Where?): Statement<Unit, Int> =
+        (Fragment("DELETE FROM ${table(collection)}") + where(condition) + RETURNING).statement(countRows)
 
     /**
      * Inserts the input JSON, or changes the document with the same id: applies it as a merge patch when [merge], and
@@ -280,8 +267,8 @@ internal object Queries {
 // Identifiers can't be bound, so they are quoted into the SQL text with their own quotes doubled.
 internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
 
-private fun where(condition: Where?, times: Set<String>): Fragment =
-    condition?.let { Fragment(" WHERE ") + it.render(times = times) } ?: Fragment.EMPTY
+private fun where(condition: Where?): Fragment =
+    condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
 
 // A row per document a write touched, counted as they come: androidx.sqlite has no changes().
 private const val RETURNING = " RETURNING 1;"

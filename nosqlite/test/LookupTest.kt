@@ -80,7 +80,7 @@ internal class LookupTest {
             assertFalse(Users.byId(uuid("nobody")).exists())
         }
 
-        val plan = db.explain(Queries.exists(Users.name, emptySet(), Users.byId(ada.id).condition))
+        val plan = db.explain(Queries.exists(Users.name, Users.byId(ada.id).condition))
         assertTrue(Queries.idIndexName(Users.name) in plan, plan)
     }
 

@@ -11,9 +11,12 @@ internal class Order(val path: Path, val descending: Boolean, val nullsFirst: Bo
     /** Whether [nullsFirst] differs from SQLite's own placement, so the SQL must spell it out. */
     val placesNulls: Boolean get() = nullsFirst == descending
 
-    /** The key as SQL, by time when its field is marked or named in [times]. */
-    fun sql(times: Set<String>): String = "${path.sql(times)} ${if (descending) "DESC" else "ASC"}" +
-        if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
+    val sql: String
+        get() = "${path.sql} ${if (descending) "DESC" else "ASC"}" +
+            if (placesNulls) " NULLS ${if (nullsFirst) "FIRST" else "LAST"}" else ""
+
+    /** This key, on a time when [times] names its field. */
+    fun marked(times: Set<String>): Order = Order(path.marked(times), descending, nullsFirst)
 
     override fun toString(): String = "$path ${if (descending) "desc" else "asc"}" +
         if (placesNulls) " nulls ${if (nullsFirst) "first" else "last"}" else ""

@@ -414,36 +414,45 @@ private val List<SqlValue>.jsonArray: SqlValue
         ).toString(),
     )
 
+/** This condition with the fields [times] names marked as times. */
+internal fun Where.marked(times: Set<String>): Where = when (this) {
+    is Where.Compare -> Where.Compare(path.marked(times), comparison, value)
+    is Where.In -> Where.In(path.marked(times), values)
+    is Where.IsNull -> Where.IsNull(path.marked(times))
+    is Where.IsNotNull -> Where.IsNotNull(path.marked(times))
+    is Where.Contains, is Where.ContainsAny -> this
+    is Where.And -> Where.And(left.marked(times), right.marked(times))
+    is Where.Or -> Where.Or(left.marked(times), right.marked(times))
+    is Where.Not -> Where.Not(condition.marked(times))
+}
+
 /**
- * The condition as SQL; with [inline] its values are literals instead of parameters. A field marked as a time, or
- * named in [times], compares as [timeOf] itself with [timeOf] each value.
+ * The condition as SQL; with [inline] its values are literals instead of parameters. A [Path.time] compares with
+ * [timeOf] each value, so SQLite reads both sides the same way.
  */
-internal fun Where.render(inline: Boolean = false, times: Set<String> = emptySet()): Fragment {
+internal fun Where.render(inline: Boolean = false): Fragment {
     fun value(value: SqlValue): Fragment = if (inline) Fragment(value.literal) else Fragment("?", listOf(value))
 
     fun value(path: Path, value: SqlValue): Fragment =
-        value(value).let { if (path.isTime(times)) it.copy(sql = timeOf(it.sql)) else it }
+        value(value).let { if (path.time) it.copy(sql = timeOf(it.sql)) else it }
 
     return when (this) {
-        is Where.Compare -> Fragment("${path.sql(times)} ${comparison.sql} ") + value(path, value)
+        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(path, value)
 
         is Where.In -> {
-            val element = if (path.isTime(times)) timeOf("value") else "value"
+            val element = if (path.time) timeOf("value") else "value"
             when {
                 values.isEmpty() -> Fragment("0 = 1")
                 inline -> values.map { value(path, it) }
-                    .joinToFragment(", ", prefix = "${path.sql(times)} IN (", postfix = ")")
+                    .joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
                 // One parameter however many values, so SQLite's limit on parameters never applies.
-                else -> Fragment(
-                    "${path.sql(times)} IN (SELECT $element FROM json_each(?))",
-                    listOf(values.jsonArray),
-                )
+                else -> Fragment("${path.sql} IN (SELECT $element FROM json_each(?))", listOf(values.jsonArray))
             }
         }
 
-        is Where.IsNull -> Fragment("${path.sql(times)} IS NULL")
+        is Where.IsNull -> Fragment("${path.sql} IS NULL")
 
-        is Where.IsNotNull -> Fragment("${path.sql(times)} IS NOT NULL")
+        is Where.IsNotNull -> Fragment("${path.sql} IS NOT NULL")
 
         is Where.Contains -> {
             val elements = values.map {
@@ -466,10 +475,10 @@ internal fun Where.render(inline: Boolean = false, times: Set<String> = emptySet
             }
         }
 
-        is Where.And -> Fragment("(") + left.render(inline, times) + " AND " + right.render(inline, times) + ")"
+        is Where.And -> Fragment("(") + left.render(inline) + " AND " + right.render(inline) + ")"
 
-        is Where.Or -> Fragment("(") + left.render(inline, times) + " OR " + right.render(inline, times) + ")"
+        is Where.Or -> Fragment("(") + left.render(inline) + " OR " + right.render(inline) + ")"
 
-        is Where.Not -> Fragment("NOT (") + condition.render(inline, times) + ")"
+        is Where.Not -> Fragment("NOT (") + condition.render(inline) + ")"
     }
 }

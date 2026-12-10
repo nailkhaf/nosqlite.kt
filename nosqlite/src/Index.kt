@@ -37,9 +37,9 @@ public sealed class Index(
          */
         internal val definition: String
             get() = keys.joinToString(", ", prefix = "(", postfix = ")") {
-                val key = it.path.sql(collection.times)
+                val key = it.path.marked(collection.times).sql
                 if (it.descending) "$key DESC" else key
-            } + (where?.let { " WHERE ${it.render(inline = true, collection.times).sql}" } ?: "")
+            } + (where?.let { " WHERE ${it.marked(collection.times).render(inline = true).sql}" } ?: "")
 
         override val name: String get() = indexName(collection.name, fnv1a64(definition))
 

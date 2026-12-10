@@ -17,6 +17,7 @@ internal class PathTest {
     fun `paths render as json extraction`() {
         assertEquals("data ->> '$.age'", Path("age").sql)
         assertEquals("data ->> '$.name.last'", Path("name.last").sql)
+        assertEquals("unixepoch(data ->> '$.schedule.due', 'subsec')", Path("schedule.due", time = true).sql)
     }
 
     @Test
