@@ -80,8 +80,7 @@ internal class LookupTest {
             assertFalse(Users.byId(uuid("nobody")).exists())
         }
 
-        val sql = Queries.exists(Users.name, emptySet(), Users.byId(ada.id).condition).sql
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "'${ada.id}'")).joinToString { it.last()!! }
+        val plan = db.explain(Queries.exists(Users.name, emptySet(), Users.byId(ada.id).condition))
         assertTrue(Queries.idIndexName(Users.name) in plan, plan)
     }
 
@@ -143,18 +142,6 @@ internal class LookupTest {
     }
 
     @Test
-    fun `useSequence of a lookup streams the documents found`() = runTest {
-        val db = database()
-        val seen = mutableListOf<User>()
-
-        db.read {
-            Users.byAge { "age" eq 36 }.useSequence<User>({ orderBy { "name.first".asc } }) { seen += it }
-        }
-
-        assertEquals(listOf(ada, byron, grace), seen)
-    }
-
-    @Test
     fun `list of a lookup takes the query builder`() = runTest {
         val db = database()
 
@@ -204,7 +191,7 @@ internal class LookupTest {
         )) {
             val plan = db.read { lookup.explain() }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -243,7 +230,7 @@ internal class LookupTest {
         )) {
             val plan = db.read { lookup.explain() }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
 
         db.write {
@@ -270,7 +257,7 @@ internal class LookupTest {
         for (lookup in listOf(Nicknames.byNickname { }, Nicknames.byNickname(reversed = true) { })) {
             val plan = db.read { lookup.explain() }
             assertTrue(Nicknames.byNickname.name in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -359,7 +346,7 @@ internal class LookupTest {
         for (lookup in listOf(Users.byAge(36), Users.olderThan(36))) {
             val plan = db.read { lookup.explain() }
             assertFalse(plan.scansTable, "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -398,7 +385,7 @@ internal class LookupTest {
 
         for (plan in plans) {
             assertFalse(plan.scansTable, "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 

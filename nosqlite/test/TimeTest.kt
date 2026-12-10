@@ -9,7 +9,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -229,9 +228,8 @@ internal class TimeTest {
                 assertEquals(expected.reversed(), reversed.list<Card>().map { it.id })
 
                 val plan = Cards.dueBefore(dayEnd).explain()
-                assertFalse(plan.scansTable, "$plan")
-                assertFalse(plan.sorts, "$plan")
-                assertTrue(Cards.activeByDue.name in plan.toString(), "$plan")
+                assertTrue(plan.seeks(Cards.activeByDue, "schedule.due"), "$plan")
+                assertEquals(emptyList(), plan.sortedKeys, "$plan")
             }
         }
 
@@ -248,22 +246,21 @@ internal class TimeTest {
         }
 
         db.read {
-            val dueSoon = Decks.byDeckDue { "deck" eq "kotlin"; "schedule.due" gte milli }
+            val dueSoon = Decks.byDeckDue { ("deck" eq "kotlin") and ("schedule.due" gte milli) }
             assertEquals(
                 listOf(milli, milli, half, second).map { it.toEpochMilliseconds() },
                 dueSoon.list<Card>().map { it.schedule.due!!.toEpochMilliseconds() },
             )
             val plan = dueSoon.explain()
-            assertFalse(plan.scansTable, "$plan")
-            assertFalse(plan.sorts, "$plan")
-            assertTrue("(<expr>=? AND <expr>>?)" in plan.toString(), "$plan")
+            assertTrue(plan.seeks(Decks.byDeckDue, "deck", "schedule.due"), "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
 
             val newest = Latest.byDeck { "deck" eq "swift" }
             assertEquals(
                 listOf(second, half, milli, milli, zero).map { it.toEpochMilliseconds() },
                 newest.list<Card>().map { it.schedule.due!!.toEpochMilliseconds() },
             )
-            assertFalse(newest.explain().sorts)
+            assertEquals(emptyList(), newest.explain().sortedKeys)
             // The key block marks the field for the whole collection.
             assertEquals(6, Latest.count { "schedule.due" lt half })
         }

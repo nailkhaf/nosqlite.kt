@@ -81,7 +81,8 @@ internal class QueryTest {
 
     @Test
     fun `only a placement that is not the default renders`() {
-        fun sorted(keys: OrderScope.() -> Unit): String = Queries.selectSql(Users.name, emptySet(), query { orderBy(keys) }).sql
+        fun sorted(keys: OrderScope.() -> Unit): String =
+            Queries.selectSql(Users.name, emptySet(), query { orderBy(keys) }).sql
             .substringAfter("ORDER BY ").substringBefore(" LIMIT")
 
         assertEquals("data ->> '$.age' ASC", sorted { "age".asc })
@@ -152,18 +153,17 @@ internal class QueryTest {
         val plan = db.read { Users.explain { orderBy { "age".asc } } }
 
         assertTrue(Users.byAge.name in plan.toString(), "$plan")
-        assertFalse(plan.sorts, "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
     fun `a descending sort on an indexed field uses the index without a temp b-tree`() = runTest {
         val db = database()
-        val sql = Queries.selectSql(Users.name, emptySet(), query { orderBy { "age".desc } }).sql
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
+        val plan = db.read { Users.explain { orderBy { "age".desc } } }
 
-        assertTrue(Users.byAge.name in plan, plan)
-        assertFalse("TEMP B-TREE" in plan, plan)
+        assertTrue(Users.byAge.name in plan.toString(), "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
@@ -172,11 +172,10 @@ internal class QueryTest {
 
         val sorts = listOf<OrderScope.() -> Unit>({ "age".asc(nullsFirst = false) }, { "age".desc(nullsFirst = true) })
         for (keys in sorts) {
-            val sql = Queries.selectSql(Users.name, emptySet(), query { orderBy(keys) }).sql
-            val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
+            val plan = db.read { Users.explain { orderBy(keys) } }
 
-            assertTrue(Users.byAge.name in plan, plan)
-            assertFalse("TEMP B-TREE" in plan, plan)
+            assertTrue(Users.byAge.name in plan.toString(), "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -197,10 +196,9 @@ internal class QueryTest {
             { "id".asc },
             { "id".desc },
         )) {
-            val sql = Queries.selectSql(Users.name, emptySet(), query { orderBy(order) }).sql
-            val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "1")).joinToString { it.last()!! }
-            assertTrue("USING INDEX" in plan, plan)
-            assertFalse("TEMP B-TREE" in plan, plan)
+            val plan = db.read { Users.explain { orderBy(order) } }
+            assertTrue("USING INDEX" in plan.toString(), "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -222,20 +220,15 @@ internal class QueryTest {
             assertEquals(listOf(grace, linus), secondPage)
         }
 
-        val select = Queries.selectSql(
-            Users.name,
-            emptySet(),
-            query {
+        val plan = db.read {
+            Users.explain {
                 where { "id" gt ada.id }
                 orderBy { "id".asc }
                 limit(2)
-            },
-        )
-        val params = select.params.iterator()
-        val sql = Regex("\\?").replace(select.sql) { params.next().literal }
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql").joinToString { it.last()!! }
-        assertTrue("SEARCH nsq_users USING INDEX" in plan, plan)
-        assertFalse("TEMP B-TREE" in plan, plan)
+            }
+        }
+        assertTrue("SEARCH nsq_users USING INDEX" in plan.toString(), "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
@@ -255,16 +248,24 @@ internal class QueryTest {
     @Test
     fun `each part of a query is set once`() {
         val messages = listOf<QueryScope.() -> Unit>(
-            { where { "age" gt 1 }; where { "age" lt 9 } },
             { orderBy { "age".asc }; orderBy { "age".desc } },
             { limit(1); limit(2) },
             { offset(1); offset(2) },
         ).map { assertFailsWith<IllegalStateException> { query(it) }.message }
 
         assertEquals(
-            listOf("where is already set", "orderBy is already set", "limit is already set", "offset is already set"),
+            listOf("orderBy is already set", "limit is already set", "offset is already set"),
             messages,
         )
+    }
+
+    @Test
+    fun `each where adds its conditions with and`() {
+        val oneBlock = query { where { "age" gt 1; "age" lt 9 } }
+        val twoBlocks = query { where { "age" gt 1 }; where { }; where { "age" lt 9 } }
+
+        assertEquals(oneBlock.condition.toString(), twoBlocks.condition.toString())
+        assertEquals(null, query { where { }; where { } }.condition)
     }
 
     @Test
@@ -290,7 +291,6 @@ internal class QueryTest {
             assertEquals(2, Users.byAge { "age" eq 36 }.count { })
         }
         assertEquals(null, query { where { } }.condition)
-        assertFailsWith<IllegalStateException> { query { where { }; where { "age" gt 1 } } }
     }
 
     @Test
@@ -341,9 +341,9 @@ internal class QueryTest {
             assertFalse(Users.exists { "age" gt 50 })
         }
 
-        val sql = Queries.exists(Users.name, emptySet(), where { "age" eq 36 }).sql
-        assertTrue(sql.startsWith("SELECT EXISTS(SELECT 1 FROM"), sql)
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "36")).joinToString { it.last()!! }
+        val exists = Queries.exists(Users.name, emptySet(), where { "age" eq 36 })
+        assertTrue(exists.sql.startsWith("SELECT EXISTS(SELECT 1 FROM"), exists.sql)
+        val plan = db.explain(exists)
         assertTrue(Users.byAge.name in plan, plan)
     }
 }

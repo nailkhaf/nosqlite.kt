@@ -41,4 +41,4 @@ internal fun Path.sql(times: Set<String>): String = if (isTime(times)) timeOf(sq
 /** The time an ISO 8601 text [sql] expression holds, in seconds to the millisecond; null when it holds none. */
 internal fun timeOf(sql: String): String = "unixepoch($sql, 'subsec')"
 
-private val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")
+internal val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")

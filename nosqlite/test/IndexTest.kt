@@ -168,39 +168,28 @@ internal class IndexTest {
     @Test
     fun `getting a document by id uses the id index`() = runTest {
         val db = NoSqlite { +Users }
-        val sql = Queries.selectSql(
-            Users.name,
-            emptySet(),
-            Query(Users.byId(ada.id).condition, emptyList(), limit = 1, offset = 0),
-        ).sql
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN $sql".replace("?", "'${ada.id}'")).joinToString { it.last()!! }
+        val plan = db.read { Users.explain(Query(Users.byId(ada.id).condition, emptyList(), limit = 1, offset = 0)) }
 
-        assertTrue(idIndexName(Users) in plan, plan)
+        assertTrue(idIndexName(Users) in plan.toString(), "$plan")
     }
 
     @Test
     fun `a condition on id uses the id index`() = runTest {
         val db = NoSqlite { +Users }
-        val condition = where { "id" eq ada.id.toString() }.render(inline = true).sql
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN SELECT rowid FROM nsq_users WHERE $condition").joinToString {
-            it.last()!!
-        }
+        val plan = db.read { Users.explain { where { "id" eq ada.id.toString() } } }
 
-        assertTrue(idIndexName(Users) in plan, plan)
+        assertTrue(idIndexName(Users) in plan.toString(), "$plan")
     }
 
     @Test
     fun `a condition implying a partial index's own uses it`() = runTest {
         val db = NoSqlite { +Users }
-        val condition = where { ("nickname" eq "twin") and ("active" eq true) }.render(inline = true).sql
 
-        val plan = db.querySql("EXPLAIN QUERY PLAN SELECT rowid FROM nsq_users WHERE $condition").joinToString {
-            it.last()!!
-        }
+        val plan = db.read { Users.explain { where { ("nickname" eq "twin") and ("active" eq true) } } }
 
-        assertTrue(Users.activeNickname.name in plan, plan)
+        assertTrue(Users.activeNickname.name in plan.toString(), "$plan")
     }
 
     @Test

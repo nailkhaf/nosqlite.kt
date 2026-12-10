@@ -370,9 +370,20 @@ internal enum class Comparison(val sql: String) {
 /** The conditions [block] writes, joined by `and`; null when it writes none. */
 internal fun whereOrNull(block: Condition): Where? = WhereScope().apply(block).build()
 
+/** Both conditions joined with `and`; a missing one leaves the other. */
+internal fun combine(first: Where?, second: Where?): Where? = when {
+    first == null -> second
+    second == null -> first
+    else -> Where.And(first, second)
+}
+
 /** As [whereOrNull], for a block that must write a condition. */
 internal fun where(block: Condition): Where =
     requireNotNull(whereOrNull(block)) { "This block needs at least one condition" }
+
+/** As [where], with [instead] saying in the error what to write when the block has no condition. */
+internal fun where(block: Condition, instead: String): Where =
+    requireNotNull(whereOrNull(block)) { "This block needs at least one condition; $instead" }
 
 /** A finite [Double] as a SQL real; `NaN` and infinities are rejected. */
 internal val Double.sqlReal: SqlValue
