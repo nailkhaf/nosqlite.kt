@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -37,14 +37,14 @@ jobs:
             | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -d "@$t" "$f"; done
 
       - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/JetBrains/Kotlin
           key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', 'libs.versions.toml') }}
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
@@ -55,7 +55,7 @@ jobs:
 
       - name: Save build output
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -78,14 +78,14 @@ jobs:
             | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -d "@$t" "$f"; done
 
       - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/JetBrains/Kotlin
           key: kotlin-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', 'libs.versions.toml') }}
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
@@ -98,7 +98,7 @@ jobs:
 
       - name: Save build output
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
@@ -109,7 +109,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -122,7 +122,7 @@ jobs:
             | while IFS=$'\t' read -r t f; do [ -f "$f" ] && touch -t "$(date -r "$t" +%Y%m%d%H%M.%S)" "$f"; done
 
       - name: Cache Kotlin toolchain and dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/Library/Caches/JetBrains/Kotlin
@@ -131,7 +131,7 @@ jobs:
           restore-keys: kotlin-${{ runner.os }}-
 
       - name: Restore build output
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
@@ -146,7 +146,7 @@ jobs:
 
       - name: Save build output
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: build
           key: kotlin-build-${{ github.job }}-${{ github.sha }}
