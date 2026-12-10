@@ -163,7 +163,7 @@ internal class TimeTest {
     }
 
     @Test
-    fun `time() in where and orderBy compares and sorts a field no index marks`() = runTest {
+    fun `a time mark in where and orderBy compares and sorts a field no index marks`() = runTest {
         val db = database()
 
         val latest = db.read {
@@ -193,7 +193,7 @@ internal class TimeTest {
     }
 
     @Test
-    fun `your two queries return the same cards in the same order as epoch milliseconds, through the index`() =
+    fun `an index lookup returns the same cards in the same order as epoch milliseconds through the index`() =
         runTest {
             val db = NoSqlite { +Cards; +EpochCards }
             val dayEnd = Instant.parse("2026-12-10T00:00:00Z")
