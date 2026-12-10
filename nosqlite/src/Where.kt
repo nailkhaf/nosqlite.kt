@@ -275,28 +275,28 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
     public infix fun String.like(pattern: String): Where = compare(this, Comparison.Like, SqlValue.Text(pattern))
 
     /** [field] as a time, so the condition compares it by time: `time("due") lt dayEnd`. */
-    public fun time(field: String): TimeField = TimeField(Path(field, time = true))
+    public fun time(field: String): TimePath = TimePath(field)
 
     /** The time equals [value], to the millisecond; a null [value] means the field is null or missing. */
-    public infix fun TimeField.eq(value: Instant?): Where = equal(path, value?.sqlText)
+    public infix fun TimePath.eq(value: Instant?): Where = equal(this, value?.sqlText)
 
     /** The time is present and not [value], to the millisecond; a null [value] means present and not null. */
-    public infix fun TimeField.neq(value: Instant?): Where = notEqual(path, value?.sqlText)
+    public infix fun TimePath.neq(value: Instant?): Where = notEqual(this, value?.sqlText)
 
     /** The time is after [value]. */
-    public infix fun TimeField.gt(value: Instant): Where = compare(path, Comparison.Gt, value.sqlText)
+    public infix fun TimePath.gt(value: Instant): Where = compare(this, Comparison.Gt, value.sqlText)
 
     /** The time is [value] or after. */
-    public infix fun TimeField.gte(value: Instant): Where = compare(path, Comparison.Gte, value.sqlText)
+    public infix fun TimePath.gte(value: Instant): Where = compare(this, Comparison.Gte, value.sqlText)
 
     /** The time is before [value]. */
-    public infix fun TimeField.lt(value: Instant): Where = compare(path, Comparison.Lt, value.sqlText)
+    public infix fun TimePath.lt(value: Instant): Where = compare(this, Comparison.Lt, value.sqlText)
 
     /** The time is [value] or before. */
-    public infix fun TimeField.lte(value: Instant): Where = compare(path, Comparison.Lte, value.sqlText)
+    public infix fun TimePath.lte(value: Instant): Where = compare(this, Comparison.Lte, value.sqlText)
 
     /** The time equals one of [values], to the millisecond; none matches nothing. */
-    public infix fun TimeField.isIn(values: Iterable<Instant>): Where = oneOf(path, values.map { it.sqlText })
+    public infix fun TimePath.isIn(values: Iterable<Instant>): Where = oneOf(this, values.map { it.sqlText })
 
     /** Both conditions hold. */
     public infix fun Where.and(other: Where): Where = combine(this, other, Where::And)
@@ -414,29 +414,26 @@ private val List<SqlValue>.jsonArray: SqlValue
         ).toString(),
     )
 
-/**
- * The condition as SQL; with [inline] its values are literals instead of parameters. A [Path.time] compares with
- * [timeOf] each value, so SQLite reads both sides the same way.
- */
+/** The condition as SQL; with [inline] its values are literals instead of parameters. */
 internal fun Where.render(inline: Boolean = false): Fragment {
     fun value(value: SqlValue): Fragment = if (inline) Fragment(value.literal) else Fragment("?", listOf(value))
 
-    fun value(path: Path, value: SqlValue): Fragment =
-        value(value).let { if (path.time) it.copy(sql = timeOf(it.sql)) else it }
+    fun value(path: Path, value: SqlValue): Fragment = value(value).let { it.copy(sql = path.compared(it.sql)) }
 
     return when (this) {
         is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(path, value)
 
-        is Where.In -> {
-            val element = if (path.time) timeOf("value") else "value"
+        is Where.In ->
             when {
                 values.isEmpty() -> Fragment("0 = 1")
                 inline -> values.map { value(path, it) }
                     .joinToFragment(", ", prefix = "${path.sql} IN (", postfix = ")")
                 // One parameter however many values, so SQLite's limit on parameters never applies.
-                else -> Fragment("${path.sql} IN (SELECT $element FROM json_each(?))", listOf(values.jsonArray))
+                else -> Fragment(
+                    "${path.sql} IN (SELECT ${path.compared("value")} FROM json_each(?))",
+                    listOf(values.jsonArray),
+                )
             }
-        }
 
         is Where.IsNull -> Fragment("${path.sql} IS NULL")
 

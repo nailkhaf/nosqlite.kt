@@ -152,7 +152,7 @@ data class Card(val id: Uuid, val answer: String, val schedule: Schedule)
 
 object Cards : Collection("cards") {
     // cards that have an answer, in the order they come due
-    val activeByDue = index(time("schedule.due")) { "answer" neq "" }
+    val activeByDue = index(where = { "answer" neq "" }) { time("schedule.due").asc }
 
     fun dueBefore(dayEnd: Instant) = activeByDue { time("schedule.due") lt dayEnd }
 }
@@ -166,7 +166,7 @@ db.read {
 
 A time compares with `eq`, `neq`, `gt`, `gte`, `lt`, `lte` and `isIn` and an `Instant`, and with `eq null` and
 `neq null` as any field. It sorts with `.asc` and `.desc`, and a lookup with no `orderBy` reads in its index's time
-order. A time after other fields in an index goes in a key block: `index { "deck".asc; time("schedule.due").asc }`.
+order. An index takes a time in its key block, at any position: `index { "deck".asc; time("schedule.due").desc }`.
 
 Each use needs its own `time()`. Without it the field is text there: `"schedule.due" lt dayEnd` compares the stored
 text with `Instant.toString()`, and doesn't use an index on the time.
@@ -194,7 +194,7 @@ the index is written once:
 
 ```kotlin
 object Cards : Collection("cards") {
-    val activeByDue = index(time("schedule.due"), where = { "answer" neq "" })
+    val activeByDue = index(where = { "answer" neq "" }) { time("schedule.due").asc }
 
     fun activeByDue(due: Instant) = activeByDue { time("schedule.due") lt due }
 }

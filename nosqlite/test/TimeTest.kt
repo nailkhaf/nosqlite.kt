@@ -35,7 +35,7 @@ internal class TimeTest {
 
     object Cards : Collection("cards") {
         // cards that have an answer, in the order they come due
-        val activeByDue = index(time("schedule.due")) { "answer" neq "" }
+        val activeByDue = index(where = { "answer" neq "" }) { time("schedule.due").asc }
 
         fun dueBefore(dayEnd: Instant) = activeByDue { time("schedule.due") lt dayEnd }
     }
@@ -252,7 +252,7 @@ internal class TimeTest {
                 val byDue = index("schedule.due")
             }
             val time = object : Collection("cards") {
-                val byDue = index(time("schedule.due"), "id")
+                val byDue = index { time("schedule.due").asc; "id".asc }
             }
             NoSqlite(location) { +text }.apply { read { } }.close()
 

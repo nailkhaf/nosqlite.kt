@@ -141,19 +141,19 @@ public class OrderScope internal constructor() {
     public fun String.desc(nullsFirst: Boolean): Unit = add(Order(Path(this), descending = true, nullsFirst))
 
     /** [field] as a time, so the key sorts by time: `time("due").desc`. */
-    public fun time(field: String): TimeField = TimeField(Path(field, time = true))
+    public fun time(field: String): TimePath = TimePath(field)
 
     /** Earliest first; null and missing values come first. */
-    public val TimeField.asc: Unit get() = add(Order(path, descending = false))
+    public val TimePath.asc: Unit get() = add(Order(this, descending = false))
 
     /** Earliest first; null and missing values come first with [nullsFirst], otherwise last. */
-    public fun TimeField.asc(nullsFirst: Boolean): Unit = add(Order(path, descending = false, nullsFirst))
+    public fun TimePath.asc(nullsFirst: Boolean): Unit = add(Order(this, descending = false, nullsFirst))
 
     /** Latest first; null and missing values come last. */
-    public val TimeField.desc: Unit get() = add(Order(path, descending = true))
+    public val TimePath.desc: Unit get() = add(Order(this, descending = true))
 
     /** Latest first; null and missing values come first with [nullsFirst], otherwise last. */
-    public fun TimeField.desc(nullsFirst: Boolean): Unit = add(Order(path, descending = true, nullsFirst))
+    public fun TimePath.desc(nullsFirst: Boolean): Unit = add(Order(this, descending = true, nullsFirst))
 
     private fun add(order: Order) {
         keys += order

@@ -17,7 +17,7 @@ import kotlin.uuid.Uuid
  * object Users : Collection("users") {
  *     val byAge = index("age")
  *     val byName = index("name.last", "name.first")
- *     val bySignup = index(time("signedUpAt"))
+ *     val bySignup = index { time("signedUpAt").asc }
  * }
  *
  * val db = NoSqlite({ "app.db" }) {
@@ -43,20 +43,9 @@ public abstract class Collection(public val name: String, public val tracked: Bo
     )
 
     /**
-     * An index on the time field [first], then on [rest], in order: `index(time("due"))`. With [where] only matching
-     * documents are indexed. A time after other fields goes in a key block: `index { "deck".asc; time("due").asc }`.
-     */
-    protected fun index(first: TimeField, vararg rest: String, where: Condition? = null): Index.Many {
-        val paths = listOf(first.path) + rest.map(::Path)
-        return register(Index.Many(this, paths.map { Order(it, descending = false) }, where?.let(::where)))
-    }
-
-    /** [field] as a time, for an index on it: `index(time("due"))`. */
-    protected fun time(field: String): TimeField = TimeField(Path(field, time = true))
-
-    /**
      * An index on the sort [keys] built in [OrderScope], each with its direction (`"done".asc`, `"id".desc`);
-     * with [where] only matching documents are indexed.
+     * with [where] only matching documents are indexed. A field holding a time is indexed by time when its key
+     * marks it: `index { time("due").asc }`.
      */
     protected fun index(where: Condition? = null, keys: OrderScope.() -> Unit): Index.Many {
         val orders = OrderScope().apply(keys).keys.toList()
