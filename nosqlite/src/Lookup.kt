@@ -27,7 +27,7 @@ public sealed class Lookup(internal val collection: Collection) {
         internal val reversed: Boolean = false,
     ) : Lookup(index.collection) {
         // A partial index's own condition is part of every lookup, so only the documents it indexes match.
-        override val condition: Where? = combine(where, index.where)
+        override val condition: Where? = combine(index.where, where)
 
         override fun toString(): String {
             val base = if (where == null) "$index" else "$index: $where"
