@@ -23,6 +23,13 @@ internal class IndexTest {
         val byLeadFirst = index("lead.first")
     }
 
+    object Pinned : Collection("pinned") {
+        val byEmail = index("email")
+        val byDeckDue = index { "deck".asc; "due".desc }
+        val byDue = index { time("due").asc }
+        val activeNickname = index("nickname", where = { "active" eq true })
+    }
+
     @Serializable
     data class Team(val id: Uuid, val name: String, val lead: Name)
 
@@ -65,6 +72,16 @@ internal class IndexTest {
         // Read through the base type: Kotlin/Native fails to link an internal member read through a test object.
         val collection: Collection = Users
         assertEquals(4, collection.indexes.map { it.name }.toSet().size)
+    }
+
+    // A name hashes the index's SQL: when a path, a time or a literal renders differently, the index gets another
+    // name, and every file drops and builds it again when it opens. Change these names only on purpose.
+    @Test
+    fun `index names are stable`() {
+        assertEquals("nsq_idx_pinned_cc863746319f59d9", Pinned.byEmail.name)
+        assertEquals("nsq_idx_pinned_2df2d5c0a7a809c0", Pinned.byDeckDue.name)
+        assertEquals("nsq_idx_pinned_038d3da7dacac040", Pinned.byDue.name)
+        assertEquals("nsq_idx_pinned_2f9a276eab77ef2b", Pinned.activeNickname.name)
     }
 
     @Test
