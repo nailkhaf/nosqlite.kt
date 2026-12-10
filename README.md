@@ -334,18 +334,22 @@ its query again on every collection, in the coroutine of its transaction, so `fl
 ### Checking a query plan
 
 `explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
-`seeks(index, keys)` says whether it seeks that index by exactly those leading keys, `scansTable` whether it walks
-every document instead of seeking the ones that match, with no index or through the whole of one, and `sorts`
-whether it sorts the rows itself for `orderBy`. It works on a collection and on a lookup, and fits in tests:
+`seeks(index, keys)` says whether it seeks that index by exactly those leading keys, and `scansTable` whether it
+walks every document instead of seeking the ones that match, with no index or through the whole of one.
+`sortedKeys` lists the `orderBy` keys SQLite sorts the rows by itself instead of reading an index in their order:
+none, every key, or the last ones when an index gives the order of the first. It works on a collection and on a
+lookup, and fits in tests:
 
 ```kotlin
 db.read {
     val plan = Cards.explain { where { ("deck" eq deck) and ("due" lt dayEnd) }; orderBy { "due".asc } }
     println(plan)            // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
     assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))
-    assertFalse(plan.sorts)
+    assertEquals(emptyList(), plan.sortedKeys)
     val misspelled = Cards.explain { where { ("deck" eq deck) and ("dueAt" lt dayEnd) } }
     assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due")) // sought by "deck" only
+    val byTitle = Cards.explain { where { "deck" eq deck }; orderBy { "due".asc; "title".asc } }
+    assertEquals(listOf("title"), byTitle.sortedKeys)             // the index gives the order of "due"
 }
 ```
 

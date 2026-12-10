@@ -185,7 +185,7 @@ internal class LookupTest {
         )) {
             val plan = db.read { lookup.explain() }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -224,7 +224,7 @@ internal class LookupTest {
         )) {
             val plan = db.read { lookup.explain() }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
 
         db.write {
@@ -251,7 +251,7 @@ internal class LookupTest {
         for (lookup in listOf(Nicknames.byNickname(), Nicknames.byNickname(reversed = true))) {
             val plan = db.read { lookup.explain() }
             assertTrue(Nicknames.byNickname.name in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 

@@ -152,7 +152,7 @@ internal class QueryTest {
         val plan = db.read { Users.explain { orderBy { "age".asc } } }
 
         assertTrue(Users.byAge.name in plan.toString(), "$plan")
-        assertFalse(plan.sorts, "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
@@ -162,7 +162,7 @@ internal class QueryTest {
         val plan = db.read { Users.explain { orderBy { "age".desc } } }
 
         assertTrue(Users.byAge.name in plan.toString(), "$plan")
-        assertFalse(plan.sorts, "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
@@ -174,7 +174,7 @@ internal class QueryTest {
             val plan = db.read { Users.explain { orderBy(keys) } }
 
             assertTrue(Users.byAge.name in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -197,7 +197,7 @@ internal class QueryTest {
         )) {
             val plan = db.read { Users.explain { orderBy(order) } }
             assertTrue("USING INDEX" in plan.toString(), "$plan")
-            assertFalse(plan.sorts, "$plan")
+            assertEquals(emptyList(), plan.sortedKeys, "$plan")
         }
     }
 
@@ -227,7 +227,7 @@ internal class QueryTest {
             }
         }
         assertTrue("SEARCH nsq_users USING INDEX" in plan.toString(), "$plan")
-        assertFalse(plan.sorts, "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test

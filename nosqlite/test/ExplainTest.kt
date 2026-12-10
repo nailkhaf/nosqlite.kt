@@ -96,13 +96,40 @@ internal class ExplainTest {
     }
 
     @Test
-    fun `sorts says whether orderBy needs a temp b-tree`() = runTest {
+    fun `sortedKeys is empty when an index gives the order and every key when none does`() = runTest {
         val db = database()
 
         db.read {
-            assertFalse(Cards.explain { orderBy { "due".asc } }.sorts)
-            assertTrue(Cards.explain { orderBy { "note".asc } }.sorts)
-            assertTrue(Cards.explain { orderBy { "note".asc } }.scansTable)
+            assertEquals(emptyList(), Cards.explain { orderBy { "due".asc } }.sortedKeys)
+            assertEquals(emptyList(), Cards.explain().sortedKeys)
+            assertEquals(listOf("note"), Cards.explain { orderBy { "note".asc } }.sortedKeys)
+            assertEquals(listOf("note", "due"), Cards.explain { orderBy { "note".desc; "due".asc } }.sortedKeys)
+        }
+    }
+
+    @Test
+    fun `sortedKeys is the last keys when an index gives the order of the first`() = runTest {
+        val db = database()
+
+        db.read {
+            val one = Cards.explain { where { "deck" eq "deck-1" }; orderBy { "due".asc; "note".asc } }
+            assertEquals(listOf("note"), one.sortedKeys, "$one")
+            assertTrue(one.seeks(Cards.byDeckDue, "deck"), "$one")
+
+            val two = Cards.explain { where { "deck" eq "deck-1" }; orderBy { "due".desc; "note".asc; "id".asc } }
+            assertEquals(listOf("note", "id"), two.sortedKeys, "$two")
+        }
+    }
+
+    @Test
+    fun `sortedKeys of a lookup names the keys of its own orderBy`() = runTest {
+        val db = database()
+
+        db.read {
+            val lookup = Cards.byDeckDue("deck-1")
+            assertEquals(listOf("note"), lookup.explain { orderBy { "note".asc } }.sortedKeys)
+            val plan = lookup.explain { orderBy { "due".asc; "note".asc; "id".asc } }
+            assertEquals(listOf("note", "id"), plan.sortedKeys, "$plan")
         }
     }
 
@@ -116,7 +143,7 @@ internal class ExplainTest {
                 Cards.byDeckDue("deck-1").explain { where { "due" gt 5 }; limit(3) },
             )) {
                 assertFalse(plan.scansTable, "$plan")
-                assertFalse(plan.sorts, "$plan")
+                assertEquals(emptyList(), plan.sortedKeys, "$plan")
             }
             assertTrue(Cards.byDeckDue("deck-1").explain().seeks(Cards.byDeckDue, "deck"))
         }
@@ -130,7 +157,7 @@ internal class ExplainTest {
             for (plan in listOf(Cards.byDue(reversed = true).explain(), Cards.explain { orderBy { "due".asc } })) {
                 assertEquals(listOf("SCAN nsq_cards USING INDEX ${Cards.byDue.name}"), plan.steps)
                 assertTrue(plan.scansTable, "$plan")
-                assertFalse(plan.sorts, "$plan")
+                assertEquals(emptyList(), plan.sortedKeys, "$plan")
             }
         }
     }
@@ -142,7 +169,7 @@ internal class ExplainTest {
         val plan = db.read { Cards.byDue().explain { where { "dueAt" lt 10 } } }
 
         assertTrue(plan.scansTable, "$plan")
-        assertFalse(plan.sorts, "$plan")
+        assertEquals(emptyList(), plan.sortedKeys, "$plan")
     }
 
     @Test
