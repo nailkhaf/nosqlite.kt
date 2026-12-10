@@ -17,7 +17,7 @@ is addressed by its `id`.
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
 - Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
   query plans with `explain`
-- Streaming with an open cursor (`useSequence`)
+- Reading one row at a time from an open cursor (`stream`)
 - `observe` flows that read again after each committed write to the collection
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
 
@@ -99,7 +99,7 @@ db.read {
     }
     val count: Long = Users.count { "age" gte 18 }
     val hasAdults: Boolean = Users.exists { "age" gte 18 }
-    Users.useSequence<User> { users -> users.forEach(::println) }
+    Users.stream<User>().collect { println(it) }
 }
 
 with(db) {
@@ -166,7 +166,7 @@ matches every document, and a partial index's own `where` is part of every looku
 the index's keys (or their reverse with `reversed = true`), leaving out the leading keys a condition fixes with `eq`,
 so SQLite walks the index and never sorts. A lookup finds any number: `list<T> { }`, `count { condition }`,
 `exists { condition }`, `update(value)` and `delete()` return the documents, how many there were, or whether any
-matched, and `useSequence<T> { }` and `observe<T> { }` stream or observe them, as on a collection. Nothing ties the
+matched, and `stream<T> { }` and `observe<T> { }` stream or observe them, as on a collection. Nothing ties the
 block to the index when the code compiles, so [check each function's plan](#checking-a-query-plan) once.
 
 ### Ids
@@ -239,9 +239,9 @@ To drop a field removed from the class, a map key or a sealed subtype's old fiel
 ### Reads and queries
 
 Inside `db.read { }` or a write: `list<T> { }`, `firstOrNull<T> { }`, `count { condition }`, `exists { condition }`
-and `useSequence<T>(query) { }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
+and `stream<T> { }`. A read sees one snapshot. `firstOrNull` is `list` limited to one document, so its
 block takes `where`, `orderBy` and `offset` but not `limit`. Each `where { }` in a query adds its conditions with
-`and`; `orderBy`, `limit`, `offset` and `select` are set at most once:
+`and` and each `select` adds its fields; `orderBy`, `limit` and `offset` are set at most once:
 
 ```kotlin
 Users.list<User> {
@@ -302,9 +302,24 @@ types `isIn` takes:
 
 `select("id", "name.last")` reads only those fields of each document, in its shape
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
-still reads the stored document. A selected field a document doesn't have is left out, so the class default applies;
-a stored `null` stays `null`.
-`select` works in every read that takes a query: `list`, `firstOrNull`, `useSequence` and `observe`.
+still reads the stored document. A selected field that a document doesn't have, or stores as `null`, is left out, so
+the class default applies: give a nullable property a default, as in `val nickname: String? = null`.
+`select` works in every read that takes a query: `list`, `firstOrNull`, `stream` and `observe`.
+
+`select<T>()` takes the fields from a class instead: exactly what the class decodes, at every depth. A property that
+is another class is narrowed to that class's properties. A list, a map, a sealed class or a `JsonObject` property is
+read whole. A property with `@JsonNames` is read from the first of its names the document has:
+
+```kotlin
+@Serializable
+data class Contact(val id: Uuid, val name: Name)
+
+Users.list<Contact> { select<Contact>() }  // the same as select("id", "name.first", "name.last")
+```
+
+It pays off for a small class over large documents; a class that declares most of the document reads faster without
+`select`. `select<JsonObject>()` adds no field, so alone it reads the whole document. Any other type without
+properties, such as `String`, a `Map` or a sealed class, fails: name the fields with `select("…")` instead.
 
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An
@@ -321,24 +336,28 @@ For large lists, prefer keyset pagination over `offset`:
 `Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.list<User>()` seeks both columns of a composite
 index.
 
-`useSequence` hands its block a `Sequence` that reads one row at a time from an open cursor, so a large result never
-sits in memory, and the block can run other queries in that same transaction between rows. Sequence operators work
-as usual: `chunked(100)` batches, and `take(10)` or a `break` stops reading the rest. The sequence can be walked
-once, and only inside the block:
+`stream` returns a cold `Flow` that reads one row at a time from an open cursor, so a large result never sits in
+memory, and its collector can run other queries in the same transaction between rows. Flow operators work as usual:
+`chunked(100)` batches, and `take(10)` or `first()` stops reading the rest:
 
 ```kotlin
 db.read {
-    Users.useSequence<User>({ where { "age" gte 18 } }) { adults ->
-        for (batch in adults.chunked(100)) upload(batch) // your own function, called with 100 users at a time
-    }
+    Users.stream<User> { where { "age" gte 18 } }
+        .chunked(100)
+        .collect { batch -> upload(batch) } // your own suspend function, called with 100 users at a time
 }
 ```
+
+A stream works only inside the `read { }` or `write { }` that made it, and fails when collected outside it. It runs
+its query again on every collection, in the coroutine of its transaction, so `flowOn` and `buffer` don't fit it.
 
 ### Checking a query plan
 
 `explain` takes the same query block as `list` and returns SQLite's plan for that read, without reading documents.
-`scansTable` says whether it walks every document instead of seeking the ones that match, with no index or through
-the whole of one, and `sorts` whether it sorts the rows itself for `orderBy`. It works on a collection and on a
+`seeks(index, keys)` says whether it seeks that index by exactly those leading keys, and `scansTable` whether it
+walks every document instead of seeking the ones that match, with no index or through the whole of one.
+`sortedKeys` lists the `orderBy` keys SQLite sorts the rows by itself instead of reading an index in their order:
+none, every key, or the last ones when an index gives the order of the first. It works on a collection and on a
 lookup.
 
 Give each lookup function one test, so a condition that doesn't fit its index fails the build:
@@ -347,39 +366,42 @@ Give each lookup function one test, so a condition that doesn't fit its index fa
 object Cards : Collection("cards") {
     val byDeckDue = index("deck", "due")
 
-    fun dueIn(deck: String, before: Long) = byDeckDue { "deck" eq deck; "due" lt before }
+    fun dueIn(deck: String, before: Long) = byDeckDue { ("deck" eq deck) and ("due" lt before) }
 }
 
 @Test
 fun `dueIn reads through its index`() = runTest {
     val plan = db.read { Cards.dueIn("kotlin", dayEnd).explain() }
 
-    println(plan)                 // SEARCH nsq_cards USING INDEX nsq_idx_cards_... (<expr>=? AND <expr><?)
-    assertFalse(plan.scansTable)  // it seeks the matching cards
-    assertFalse(plan.sorts)       // and reads them in the index's order
+    println(plan)                                           // SEARCH nsq_cards USING INDEX ... (<expr>=? AND <expr><?)
+    assertTrue(plan.seeks(Cards.byDeckDue, "deck", "due"))  // it seeks the matching cards by both keys
+    assertEquals(emptyList(), plan.sortedKeys)              // and reads them in the index's order
 }
 ```
 
-The same two checks catch the usual mistakes, on a lookup or on a plain query:
+The same checks catch the usual mistakes, on a lookup or on a plain query:
 
 ```kotlin
 db.read {
-    // A misspelled field: the lookup still reads in index order, but walks the whole index to filter.
+    // A misspelled first key: the lookup still reads in index order, but walks the whole index to filter.
     assertTrue(Cards.byDeckDue { "dek" eq "kotlin" }.explain().scansTable)
+
+    // A misspelled second key: the index is sought by "deck" only, and the rest is filtered row by row.
+    val misspelled = Cards.byDeckDue { ("deck" eq "kotlin") and ("dueAt" lt dayEnd) }.explain()
+    assertFalse(misspelled.seeks(Cards.byDeckDue, "deck", "due"))
 
     // No index starts with "due": SQLite reads every card. An `index("due")` fixes it.
     assertTrue(Cards.explain { where { "due" lt dayEnd } }.scansTable)
 
     // The index can't serve this order: SQLite sorts the deck's cards. `index("deck", "note")` fixes it.
-    assertTrue(Cards.explain { where { "deck" eq "kotlin" }; orderBy { "note".asc } }.sorts)
+    val sorted = Cards.explain { where { "deck" eq "kotlin" }; orderBy { "note".asc } }
+    assertEquals(listOf("note"), sorted.sortedKeys)
 }
 ```
 
 A read of everything in an index's order, such as `Cards.byDeckDue { }.list<Card>()`, scans by design: check only
-`sorts` there. On a composite index the two checks pass as soon as the first key seeks, so print the plan once and
-read which keys it uses: `(<expr>=? AND <expr><?)` is both keys of `byDeckDue`, `(<expr>=?)` only the first. A query
-reads through an index when its condition or sort uses the indexed field, written the same way, whether or not it
-goes through a lookup.
+`sortedKeys` there. A query reads through an index when its condition or sort uses the indexed field, written the
+same way, whether or not it goes through a lookup.
 
 ### Observing
 

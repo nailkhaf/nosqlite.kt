@@ -1,5 +1,6 @@
 package io.github.nailkhaf.nosqlite
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 import kotlin.uuid.Uuid
@@ -97,23 +98,14 @@ context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
     collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
-/**
- * Runs [block] with a [Sequence] of the documents found that [query] selects, as [Collection.useSequence] does: one
- * row at a time from an open cursor, walked once, inside [block] only.
- */
+/** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
-public suspend inline fun <reified T> Lookup.Many.useSequence(
-    noinline query: QueryBlock = {},
-    noinline block: suspend (Sequence<T>) -> Unit,
-): Unit = useSequence(serializer(), query, block)
+public inline fun <reified T> Lookup.Many.stream(noinline query: QueryBlock = {}): Flow<T> = stream(serializer(), query)
 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
-public suspend fun <T> Lookup.Many.useSequence(
-    serializer: KSerializer<T>,
-    query: QueryBlock = {},
-    block: suspend (Sequence<T>) -> Unit,
-): Unit = collection.useSequence(serializer, withCondition(query(query)), block)
+public fun <T> Lookup.Many.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
+    collection.stream(serializer, withCondition(query(query)))
 
 /**
  * Updates the documents found with [value], as `update` does, every indexed document for an empty block; the result

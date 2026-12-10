@@ -131,6 +131,9 @@ private suspend fun activeScope(pool: ConnectionPool): ReadScope? {
     return active
 }
 
+/** Whether the current coroutine runs in this transaction. */
+internal suspend fun ReadScope.isCurrent(): Boolean = currentCoroutineContext()[ActiveScope]?.scope === this
+
 private suspend fun <S : ReadScope, R> withScope(scope: S, block: suspend context(S) () -> R): R =
     withContext(ActiveScope(scope)) { context(scope) { block() } }
 

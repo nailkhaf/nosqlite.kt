@@ -23,4 +23,4 @@ internal val Path.jsonPath: String
 internal val Path.sql: String
     get() = "data ->> '$jsonPath'"
 
-private val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")
+internal val Identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")

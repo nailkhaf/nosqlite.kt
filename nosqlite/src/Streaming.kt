@@ -1,63 +1,36 @@
 package io.github.nailkhaf.nosqlite
 
-import androidx.sqlite.SQLiteStatement
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 
 /**
- * Runs [block] with a [Sequence] of the documents [query] selects, read one row at a time from an open cursor, so a
- * large result never sits in memory at once. The sequence can be walked once, and only while [block] runs; [block]
- * runs in the current transaction and can run other queries between documents.
+ * The documents [query] selects as a cold [Flow] that reads one row at a time from an open cursor, so a large result
+ * never sits in memory at once. Each collection runs the query again, and its collector can run other queries
+ * between documents. It has to be collected inside the `read { }` or `write { }` that made it, in its coroutine, so
+ * `flowOn` and `buffer` don't fit. The cursor closes when the collection ends, early or not.
  */
 context(_: ReadScope)
-public suspend inline fun <reified T> Collection.useSequence(
-    noinline query: QueryBlock = {},
-    noinline block: suspend (Sequence<T>) -> Unit,
-): Unit = useSequence(serializer(), query, block)
+public inline fun <reified T> Collection.stream(noinline query: QueryBlock = {}): Flow<T> = stream(serializer(), query)
 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
-public suspend fun <T> Collection.useSequence(
-    serializer: KSerializer<T>,
-    query: QueryBlock = {},
-    block: suspend (Sequence<T>) -> Unit,
-): Unit = useSequence(serializer, query(query), block)
+public fun <T> Collection.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
+    stream(serializer, query(query))
 
-context(_: ReadScope)
-internal suspend fun <T> Collection.useSequence(
-    serializer: KSerializer<T>,
-    query: Query,
-    block: suspend (Sequence<T>) -> Unit,
-) {
+context(scope: ReadScope)
+internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Flow<T> {
     val select = Queries.selectSql(name, query)
-    val job = currentCoroutineContext()[Job]
-    withConnection {
-        select.useRows(job) { rows -> block(rows.map { decode(name, serializer, it) }) }
-    }
-}
-
-// Connection.statement keeps the statement out of the cache while the cursor is open, so the block can run queries.
-// The rows can be walked once, and not after the block returns: the statement goes back to the cache then.
-context(conn: Connection)
-private suspend fun Fragment.useRows(job: Job?, block: suspend (Sequence<SQLiteStatement>) -> Unit) {
-    conn.statement(sql) { statement ->
-        statement.bind(params)
-        var open = true
-        val rows = sequence {
-            while (true) {
-                check(open) { "The sequence can only be read inside useSequence's block" }
-                job?.ensureActive()
-                if (!statement.step()) break
-                yield(statement)
+    return flow {
+        check(scope.isCurrent()) { "A stream can only be collected inside the read or write that made it" }
+        // Connection.statement keeps the statement out of the cache while it is collected, so the collector can run
+        // queries, this one too, and closes it when the collection stops early.
+        mapErrors(name) {
+            scope.connection.statement(select.sql) { statement ->
+                statement.bind(select.params)
+                while (statement.step()) emit(decode(name, serializer, statement))
             }
-        }.constrainOnce()
-        try {
-            block(rows)
-        } finally {
-            open = false
         }
     }
 }
