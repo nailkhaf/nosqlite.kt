@@ -8,12 +8,6 @@ import kotlin.test.assertFailsWith
 internal class PathTest {
 
     @Test
-    fun `fields split into keys on dots`() {
-        assertEquals(listOf("age"), Path("age").names)
-        assertEquals(listOf("name", "last"), Path("name.last").names)
-    }
-
-    @Test
     fun `paths render as json extraction`() {
         assertEquals("data ->> '$.age'", Path("age").sql)
         assertEquals("data ->> '$.name.last'", Path("name.last").sql)

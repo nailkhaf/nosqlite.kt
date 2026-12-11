@@ -5,11 +5,9 @@ package io.github.nailkhaf.nosqlite
  * The keys are the ones stored, so a property renamed with `@SerialName` goes by its serial name.
  */
 public open class Path internal constructor(internal val field: String) {
-    internal val names: List<String> = field.split('.')
-
     // Paths are spelled out in the SQL text, since expression indexes only match a literal path.
     init {
-        require(names.all { it.matches(Identifier) }) { "Invalid field '$field': keys must be identifiers" }
+        require(field.split('.').all { it.matches(Identifier) }) { "Invalid field '$field': keys must be identifiers" }
     }
 
     /** The SQL value at this path, `->>` so it compares, orders and indexes as an SQL value. */

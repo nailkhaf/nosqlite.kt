@@ -1,10 +1,7 @@
 package io.github.nailkhaf.nosqlite
 
 import androidx.sqlite.SQLiteDriver
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -19,10 +16,10 @@ import kotlinx.coroutines.withContext
  * before it is handed out.
  */
 internal class ConnectionPool(
-    location: Location = Location.InMemory,
-    driver: SQLiteDriver = BundledSQLiteDriver(),
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    internal val schema: Schema = Schema(),
+    location: Location,
+    driver: SQLiteDriver,
+    private val dispatcher: CoroutineDispatcher,
+    internal val schema: Schema,
     private val onWriterOpened: suspend (Connection) -> Unit,
 ) {
     init {

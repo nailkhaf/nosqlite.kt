@@ -11,8 +11,6 @@ import kotlin.uuid.Uuid
 public sealed class Where {
     internal class Compare(val path: Path, val comparison: Comparison, val value: SqlValue) : Where()
     internal class In(val path: Path, val values: List<SqlValue>) : Where()
-    internal class IsNull(val path: Path) : Where()
-    internal class IsNotNull(val path: Path) : Where()
     internal class Contains(val path: Path, val values: List<SqlValue>) : Where()
     internal class ContainsAny(val path: Path, val values: List<SqlValue>) : Where()
     internal class And(val left: Where, val right: Where) : Where()
@@ -321,13 +319,11 @@ public class WhereScope internal constructor(private val parent: WhereScope? = n
 
     private fun equal(field: String, value: SqlValue?): Where = equal(Path(field), value)
 
-    private fun equal(path: Path, value: SqlValue?): Where =
-        if (value == null) add(Where.IsNull(path)) else compare(path, Comparison.Eq, value)
+    private fun equal(path: Path, value: SqlValue?): Where = compare(path, Comparison.Eq, value ?: SqlValue.Null)
 
     private fun notEqual(field: String, value: SqlValue?): Where = notEqual(Path(field), value)
 
-    private fun notEqual(path: Path, value: SqlValue?): Where =
-        if (value == null) add(Where.IsNotNull(path)) else compare(path, Comparison.Neq, value)
+    private fun notEqual(path: Path, value: SqlValue?): Where = compare(path, Comparison.Neq, value ?: SqlValue.Null)
 
     private fun oneOf(field: String, values: List<SqlValue>): Where = oneOf(Path(field), values)
 
@@ -397,7 +393,12 @@ internal fun Where.render(inline: Boolean = false): Fragment {
         if (inline) Fragment(value.literal) else Fragment(value.sql("?"), listOf(value))
 
     return when (this) {
-        is Where.Compare -> Fragment("${path.sql} ${comparison.sql} ") + value(value)
+        // `= NULL` is never true, so a null is compared with IS and spelled out, never bound.
+        is Where.Compare -> when {
+            value != SqlValue.Null -> Fragment("${path.sql} ${comparison.sql} ") + value(value)
+            comparison == Comparison.Eq -> Fragment("${path.sql} IS NULL")
+            else -> Fragment("${path.sql} IS NOT NULL")
+        }
 
         is Where.In ->
             when {
@@ -412,10 +413,6 @@ internal fun Where.render(inline: Boolean = false): Fragment {
                     listOf(values.jsonArray),
                 )
             }
-
-        is Where.IsNull -> Fragment("${path.sql} IS NULL")
-
-        is Where.IsNotNull -> Fragment("${path.sql} IS NOT NULL")
 
         is Where.Contains -> {
             val elements = values.map {

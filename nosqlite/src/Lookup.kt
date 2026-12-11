@@ -83,7 +83,6 @@ internal fun Lookup.Many.withCondition(query: Query): Query {
 /** The fields this condition holds to one value: those compared with `eq` at its top level or under `and`. */
 private fun Where.fixedFields(): Set<String> = when (this) {
     is Where.Compare -> if (comparison == Comparison.Eq) setOf(path.field) else emptySet()
-    is Where.IsNull -> setOf(path.field)
     is Where.And -> left.fixedFields() + right.fixedFields()
     else -> emptySet()
 }
