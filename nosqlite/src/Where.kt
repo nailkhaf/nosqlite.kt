@@ -390,7 +390,7 @@ private val List<SqlValue>.jsonArray: SqlValue
 /** The condition as SQL; with [inline] its values are literals instead of parameters. */
 internal fun Where.render(inline: Boolean = false): Fragment {
     fun value(value: SqlValue): Fragment =
-        if (inline) Fragment(value.literal) else Fragment(value.sql("?"), listOf(value))
+        if (inline) Fragment(value.literal) else Fragment(value.wrap("?"), listOf(value))
 
     return when (this) {
         // `= NULL` is never true, so a null is compared with IS and spelled out, never bound.
@@ -409,7 +409,7 @@ internal fun Where.render(inline: Boolean = false): Fragment {
                 // `?`. An isIn list holds values of one type, so the first says how to read them all: a time
                 // through unixepoch, any other as it is.
                 else -> Fragment(
-                    "${path.sql} IN (SELECT ${values.first().sql("value")} FROM json_each(?))",
+                    "${path.sql} IN (SELECT ${values.first().wrap("value")} FROM json_each(?))",
                     listOf(values.jsonArray),
                 )
             }
