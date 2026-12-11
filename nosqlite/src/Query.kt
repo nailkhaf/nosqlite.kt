@@ -70,7 +70,7 @@ public class QueryScope internal constructor() {
      * default applies. Every `select` in a query adds its fields; a query that selects none reads the whole document.
      */
     public fun select(vararg fields: String) {
-        this.fields = this.fields.orEmpty() + fields.map { Path(it).names.field() }
+        this.fields = this.fields.orEmpty() + fields.map { Path(it).field.split('.').field() }
     }
 
     /**
