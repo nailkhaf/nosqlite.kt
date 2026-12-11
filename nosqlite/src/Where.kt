@@ -370,7 +370,7 @@ private val Boolean.sqlInteger: SqlValue get() = SqlValue.Integer(if (this) 1 el
 private val Uuid.sqlText: SqlValue get() = SqlValue.Text(toString())
 
 /** The time as SQLite reads it from its text, so both sides of a comparison with a [TimePath] round alike. */
-private val Instant.sqlTime: SqlValue get() = SqlValue.Time(toString())
+private val Instant.sqlTime: SqlValue get() = SqlValue.Time(this)
 
 private val List<SqlValue>.jsonArray: SqlValue
     get() = SqlValue.Text(
@@ -381,7 +381,7 @@ private val List<SqlValue>.jsonArray: SqlValue
                     is SqlValue.Integer -> JsonPrimitive(it.value)
                     is SqlValue.Real -> JsonPrimitive(it.value)
                     SqlValue.Null -> JsonNull
-                    is SqlValue.Time -> JsonPrimitive(it.value)
+                    is SqlValue.Time -> JsonPrimitive(it.value.toString())
                 }
             },
         ).toString(),
