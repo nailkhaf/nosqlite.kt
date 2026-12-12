@@ -156,7 +156,7 @@ internal class FtsTest {
     }
 
     @Test
-    fun `upserts are indexed, by name too`() = runTest {
+    fun `upserts are indexed by name too`() = runTest {
         val db = NoSqlite { +Notes }
         db.write { Notes.upsert(cafe) }
 
