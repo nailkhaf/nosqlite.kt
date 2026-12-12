@@ -129,23 +129,26 @@ public suspend fun <R> NoSqlite.write(
 ): R = pool().write(onCommit = ::committed, untracked = untracked, block = block)
 
 // Creates the queue and the declared collections; safe to run again. Existing tables are never dropped.
-// One read of every managed index, then each collection is checked against that.
+// One read of every managed index and full-text index, then each collection is checked against those.
 context(_: Connection)
 internal suspend fun createSchema(tables: Schema) {
     Queries.createPendingChanges.execute()
     Queries.createTrackingState.execute()
     Queries.seedTrackingState.execute()
     val indexes = Queries.managedIndexes.execute()
-    for (collection in tables.declared) createSchema(collection, indexes)
+    val ftsIndexes = Queries.managedFts.execute()
+    for (collection in tables.declared) createSchema(collection, indexes, ftsIndexes)
 }
 
 // Indexes are matched by name, which hashes their definition: undeclared ones are dropped, new ones created.
+// Full-text indexes are matched the same way, among the tables named like this collection's indexes.
 // A tracked collection also gets its temp triggers on this connection. The id index is not one of these:
 // [Queries.createTable] makes it, and this step only leaves its fixed name in place.
 context(_: Connection)
 internal suspend fun createSchema(
     collection: Collection,
     indexes: Map<String, List<String>>,
+    ftsIndexes: List<String>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
     val current = indexes[tableName(collection.name)].orEmpty()
@@ -153,7 +156,19 @@ internal suspend fun createSchema(
     val idIndex = Queries.idIndexName(collection.name)
     current.filter { it != idIndex && it !in wanted }.forEach { Queries.dropIndex(it).execute() }
     wanted.filterKeys { it !in current }.values.forEach { Queries.createIndex(it).execute() }
+    val prefix = indexName(collection.name, "")
+    val currentFts = ftsIndexes.filter { it.startsWith(prefix) && it.removePrefix(prefix).matches(Hash) }
+    val wantedFts = collection.ftsIndexes.associateBy { it.name }
+    for (name in currentFts.filter { it !in wantedFts }) {
+        for (command in Queries.dropFts(name)) command.execute()
+    }
+    for (index in wantedFts.filterKeys { it !in currentFts }.values) {
+        for (command in Queries.createFts(index)) command.execute()
+    }
     if (collection.tracked) {
         for (trigger in Queries.trackingTriggers(collection.name)) trigger.execute()
     }
 }
+
+/** The hash that ends a declared index's name, [fnv1a64]'s 16 hex digits; another collection's names have more. */
+private val Hash = Regex("[0-9a-f]{16}")

@@ -65,6 +65,68 @@ internal object Queries {
 
     fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
 
+    /** Every full-text index's table. FTS5's own shadow tables are plain tables, so they are left out. */
+    val managedFts: Statement<Unit, List<String>> = Statement(
+        sql = """
+            SELECT name
+            FROM sqlite_schema
+            WHERE type = 'table' AND name GLOB '$INDEX_PREFIX*' AND sql LIKE 'CREATE VIRTUAL TABLE%'
+        """.trimIndent(),
+        encode = {},
+        decode = rows { getText(0) },
+    )
+
+    /**
+     * The full-text index's FTS5 table, its triggers, then the rows of the documents already stored. The triggers are
+     * `<table>_insert`, `_update` and `_delete`, stored in `main` like the id trigger, as they read only `OLD` and
+     * `NEW`. FTS5 keys a row by its document's rowid: `VACUUM` keeps the rowids of a table with an index, and every
+     * collection has its id index. An update re-indexes the document only when one of its fields changed, by a delete
+     * and an insert: an upsert's `ON CONFLICT` overrides the conflict clause of a statement in a trigger it fires, so
+     * an `INSERT OR REPLACE` there would add the new terms beside the old ones.
+     */
+    fun createFts(index: Index.Fts): List<Command<Unit>> {
+        val fts = identifier(index.name)
+        val table = table(index.collection.name)
+        val columns = index.columns.joinToString(", ")
+        fun values(row: String) = index.fields.joinToString(", ") { "$row.${it.sql}" }
+        val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
+        return listOf(
+            command("CREATE VIRTUAL TABLE $fts USING ${index.definition};"),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_insert")}
+            AFTER INSERT ON $table
+            BEGIN
+                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+            END;
+            """.trimIndent()),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_update")}
+            AFTER UPDATE ON $table
+            WHEN $changed
+            BEGIN
+                DELETE FROM $fts WHERE rowid = OLD.rowid;
+                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+            END;
+            """.trimIndent()),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_delete")}
+            AFTER DELETE ON $table
+            BEGIN
+                DELETE FROM $fts WHERE rowid = OLD.rowid;
+            END;
+            """.trimIndent()),
+            command(
+                "INSERT INTO $fts (rowid, $columns) " +
+                    "SELECT rowid, ${index.fields.joinToString(", ") { it.sql }} FROM $table;",
+            ),
+        )
+    }
+
+    /** Drops the full-text index table [name], its shadow tables with it, and its triggers. */
+    fun dropFts(name: String): List<Command<Unit>> =
+        listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
+            command("DROP TABLE ${identifier(name)};")
+
     fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
         selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
 
