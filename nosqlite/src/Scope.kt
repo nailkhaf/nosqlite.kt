@@ -9,7 +9,10 @@ import kotlin.coroutines.CoroutineContext
  * Inside `read { }` or `write { }`: documents can be read.
  * A read transaction sees one snapshot. It never nests: a read inside any transaction runs in that transaction.
  */
-public open class ReadScope internal constructor(internal val connection: Connection, internal val pool: ConnectionPool)
+public open class ReadScope internal constructor(internal val connection: Connection, internal val pool: ConnectionPool) {
+    // The collections this transaction read, so an observer knows which writes can change its result.
+    internal val read: MutableSet<String> = mutableSetOf()
+}
 
 /**
  * Inside `write { }`: documents can also be inserted, updated and deleted.
@@ -40,6 +43,10 @@ internal fun Collection.changed() {
 
 context(scope: ReadScope)
 internal fun connection(): Connection = scope.connection
+
+/** The collections the current transaction has read so far. */
+context(scope: ReadScope)
+internal fun collectionsRead(): Set<String> = scope.read
 
 // Inside an active transaction of this pool, block runs in it, so a read inside a write sees its changes.
 internal suspend fun <R> ConnectionPool.read(block: suspend context(ReadScope) () -> R): R {

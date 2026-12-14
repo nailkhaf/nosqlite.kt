@@ -18,7 +18,7 @@ is addressed by its `id`.
 - Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
   query plans with `explain`
 - Reading one row at a time from an open cursor (`stream`)
-- `observe` flows that read again after each committed write to the collection
+- `observe` flows that read again after each committed write to the collections they read
 - Optional change tracking: a tracked collection appends each insert, update and delete to a queue, which can be observed
 
 ## Installation
@@ -450,6 +450,26 @@ same way, whether or not it goes through a lookup.
 that changed the collection. Writes that land while it reads are folded into one more read, and a result equal to
 the last one isn't emitted. Changes are tracked per collection. Only writes through this `NoSqlite` count: a write
 from another `NoSqlite` on the same file, or from another process, is seen at the next write through this one.
+
+`db.observe { }` observes a whole read block, across any number of collections. It runs the block in one read, so the
+block sees one snapshot, and runs it again after every committed write that changed a collection the block read: a
+write that changes two of them runs it once, after the commit. Folding and skipping work as above. Each run records
+the collections it read, through `list`, `firstOrNull`, `get`, `count`, `exists`, `stream`, `explain` and
+`pendingChanges`, and the next write to any of them runs the block again. A collection the last run didn't read, say
+one behind an `if`, doesn't run it.
+
+```kotlin
+object Reviews : Collection("reviews") {
+    val bySession = index("sessionId")
+    fun ofSession(sessionId: String) = bySession { "sessionId" eq sessionId }
+}
+
+// The session's cards that have no passing review yet: one run per write to cards or reviews.
+db.observe {
+    val done = Reviews.ofSession(sessionId).list<Review> { where { "grade" neq "forgot" } }
+    Cards.activeByDue { "id" isIn cardIds - done.map { it.cardId } }.list<Card>()
+}.collect { cards -> render(cards) }
+```
 
 ### Change tracking
 
