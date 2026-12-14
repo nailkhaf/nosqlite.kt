@@ -47,7 +47,7 @@ public fun <T> Lookup.Id.observe(serializer: KSerializer<T>): Flow<T?> =
  * ```
  * db.observe {
  *     val done = Reviews.ofSession(sessionId).list<Review> { where { "grade" neq "forgot" } }
- *     Cards.activeByDue { "id" isIn cardIds - done.map { it.cardId.value } }.list<Card>()
+ *     Cards.activeByDue { "id" isIn cardIds - done.map { it.cardId } }.list<Card>()
  * }
  * ```
  * Each run is one [read], so it sees one snapshot, and a write that changes several of those collections runs it once,
