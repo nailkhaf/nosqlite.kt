@@ -153,7 +153,7 @@ internal object Queries {
         val fts = identifier(match.index.name)
         return Fragment(
             " JOIN (SELECT rowid AS hit, rank FROM $fts WHERE $fts MATCH ?) ON ${table(collection)}.rowid = hit",
-            listOf(match.query),
+            listOf(match.words.ftsQuery),
         )
     }
 

@@ -34,7 +34,7 @@ public sealed class Lookup(internal val collection: Collection) {
         override val condition: Where? = combine(match, filter)
 
         override fun toString(): String {
-            val found = listOfNotNull(match?.query?.value, where)
+            val found = listOfNotNull(match?.words?.ftsQuery?.value, where)
             val base = if (found.isEmpty()) "$index" else "$index: ${found.joinToString(" and ")}"
             return if (reversed) "$base reversed" else base
         }

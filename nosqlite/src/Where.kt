@@ -18,14 +18,7 @@ public sealed class Where {
     internal class Not(val condition: Where) : Where()
 
     /** The documents [index] finds for every one of [words]; never written in [WhereScope], only by a search. */
-    internal class Match(val index: Index.Fts, val words: List<String>) : Where() {
-        /** [words] as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
-        val query: SqlValue.Text = SqlValue.Text(
-            words.joinToString(" ", transform = ::phrase)
-                // An empty phrase matches nothing, where an empty query would be a syntax error.
-                .ifEmpty { "\"\"" },
-        )
-    }
+    internal class Match(val index: Index.Fts, val words: List<String>) : Where()
 
     override fun toString(): String = render(inline = true).sql
 }
@@ -453,10 +446,15 @@ internal fun Where.render(inline: Boolean = false): Fragment {
 
         is Where.Match -> {
             val fts = identifier(index.name)
-            Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ") + value(query) + ")"
+            Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ") + value(words.ftsQuery) + ")"
         }
     }
 }
+
+/** These words as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
+internal val List<String>.ftsQuery: SqlValue.Text
+    // An empty phrase matches nothing, where an empty query would be a syntax error.
+    get() = SqlValue.Text(joinToString(" ", transform = ::phrase).ifEmpty { "\"\"" })
 
 /**
  * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip replaces a surrogate
