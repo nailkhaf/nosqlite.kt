@@ -34,7 +34,7 @@ internal class SearchTest {
         val search = fts("title", "body")
         val titles = fts("title", tokenizer = Tokenizer.Trigram)
 
-        fun active(text: String) = search(text) { "archived" eq false }
+        fun active(words: List<String>) = search(words) { "archived" eq false }
     }
 
     private val cafe = Note(uuid("cafe"), "Café in Oviedo", "Sidra and cachopo", day = 3)
@@ -53,27 +53,28 @@ internal class SearchTest {
     fun `every word must appear in any field and any order`() = runTest {
         val db = database()
 
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb sqlite")))
-        assertEquals(listOf("Kotlin"), db.titles(Notes.search("sqlite multiplatform")))
-        assertEquals(emptyList(), db.titles(Notes.search("sqlite cachopo")))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("jsonb", "sqlite"))))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.search(listOf("sqlite", "multiplatform"))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("sqlite", "cachopo"))))
     }
 
     @Test
     fun `case and accents are ignored and words match whole`() = runTest {
         val db = database()
 
-        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search("CAFE oviedo")))
-        assertEquals(emptyList(), db.titles(Notes.search("sql")))
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search(listOf("CAFE", "oviedo"))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("sql"))))
     }
 
     @Test
     fun `any text is safe to search`() = runTest {
         val db = database()
 
-        for (text in listOf("sqlite AND", "NOT sqlite", "\"sqlite", "sqlite*", "(sqlite", "title: sqlite", "a OR")) {
-            db.read { Notes.search(text).list<Note>() }
+        for (word in listOf("sqlite AND", "NOT", "\"sqlite", "sqlite*", "(sqlite", "title:", "OR", "NEAR(a b)")) {
+            db.read { Notes.search(listOf("sqlite", word)).list<Note>() }
         }
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("\"jsonb\"")))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("\"jsonb\""))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("cachopo", "OR", "kotlin"))))
     }
 
     @Test
@@ -81,42 +82,44 @@ internal class SearchTest {
         val db = database()
 
         // A lone high surrogate would take the closing quote with it, and OR would join the words.
-        assertEquals(emptyList(), db.titles(Notes.search("cachopo\uD83D OR kotlin\uD83D")))
-        assertEquals(emptyList(), db.titles(Notes.search("sqlite\uD83D NOT cachopo")))
-        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search("cachopo\u0000")))
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("\uDC00jsonb\u0000")))
-        assertEquals(0, db.write { Notes.search("cachopo\uD83D OR kotlin\uD83D").delete() })
-        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search("cachopo \uD83D\uDE00")))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("cachopo\uD83D", "OR", "kotlin\uD83D"))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("sqlite\uD83D", "NOT", "cachopo"))))
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search(listOf("cachopo\u0000"))))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("\uDC00jsonb\u0000"))))
+        assertEquals(0, db.write { Notes.search(listOf("cachopo\uD83D", "OR", "kotlin\uD83D")).delete() })
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search(listOf("cachopo", "\uD83D\uDE00"))))
     }
 
     @Test
-    fun `any whitespace separates words`() = runTest {
+    fun `an entry of several words is a phrase`() = runTest {
         val db = database()
 
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb\u3000sqlite")))
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb\u00A0sqlite")))
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search(listOf("cafe in"))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("in cafe"))))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("jsonb functions", "sqlite"))))
     }
 
     @Test
     fun `a word with no letters is ignored`() = runTest {
         val db = database()
 
-        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb - sqlite")))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("jsonb", "-", " ", "sqlite"))))
     }
 
     @Test
-    fun `blank text matches nothing`() = runTest {
+    fun `no words match nothing`() = runTest {
         val db = database()
 
-        assertEquals(emptyList(), db.titles(Notes.search("")))
-        assertEquals(emptyList(), db.titles(Notes.search(" \t\n")))
+        assertEquals(emptyList(), db.titles(Notes.search(emptyList())))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf(""))))
+        assertEquals(emptyList(), db.titles(Notes.search(listOf(" \t\n"))))
     }
 
     @Test
     fun `best match comes first without orderBy`() = runTest {
         val db = database()
 
-        assertEquals("SQLite", db.titles(Notes.search("sqlite")).first())
+        assertEquals("SQLite", db.titles(Notes.search(listOf("sqlite"))).first())
     }
 
     @Test
@@ -125,7 +128,7 @@ internal class SearchTest {
 
         assertEquals(
             listOf("Draft about sqlite", "Kotlin", "SQLite"),
-            db.titles(Notes.search("sqlite")) { orderBy { "day".desc } },
+            db.titles(Notes.search(listOf("sqlite"))) { orderBy { "day".desc } },
         )
     }
 
@@ -133,10 +136,10 @@ internal class SearchTest {
     fun `a condition narrows the matches`() = runTest {
         val db = database()
 
-        assertEquals(setOf("SQLite", "Kotlin"), db.titles(Notes.active("sqlite")).toSet())
+        assertEquals(setOf("SQLite", "Kotlin"), db.titles(Notes.active(listOf("sqlite"))).toSet())
         assertEquals(
             listOf("Kotlin"),
-            db.titles(Notes.search("sqlite")) { where { ("day" gte 2) and ("archived" eq false) } },
+            db.titles(Notes.search(listOf("sqlite"))) { where { ("day" gte 2) and ("archived" eq false) } },
         )
     }
 
@@ -145,14 +148,14 @@ internal class SearchTest {
         val db = database()
 
         db.read {
-            val all = Notes.search("sqlite").list<Note> { orderBy { "day".asc } }.map { it.title }
-            val page = Notes.search("sqlite").list<Note> {
+            val all = Notes.search(listOf("sqlite")).list<Note> { orderBy { "day".asc } }.map { it.title }
+            val page = Notes.search(listOf("sqlite")).list<Note> {
                 orderBy { "day".asc }
                 limit(1)
                 offset(1)
             }
             assertEquals(all.drop(1).take(1), page.map { it.title })
-            assertEquals(listOf(Title("SQLite")), Notes.search("jsonb").list<Title> { select<Title>() })
+            assertEquals(listOf(Title("SQLite")), Notes.search(listOf("jsonb")).list<Title> { select<Title>() })
         }
     }
 
@@ -161,13 +164,13 @@ internal class SearchTest {
         val db = database()
 
         db.read {
-            assertEquals(3, Notes.search("sqlite").count())
-            assertEquals(2, Notes.search("sqlite").count { "archived" eq false })
-            assertTrue(Notes.search("cachopo").exists())
-            assertFalse(Notes.search("cachopo").exists { "archived" eq true })
-            assertEquals(sqlite, Notes.search("sqlite").firstOrNull<Note>())
-            assertNull(Notes.search("nothing").firstOrNull<Note>())
-            assertEquals(listOf(cafe), Notes.search("oviedo").stream<Note>().toList())
+            assertEquals(3, Notes.search(listOf("sqlite")).count())
+            assertEquals(2, Notes.search(listOf("sqlite")).count { "archived" eq false })
+            assertTrue(Notes.search(listOf("cachopo")).exists())
+            assertFalse(Notes.search(listOf("cachopo")).exists { "archived" eq true })
+            assertEquals(sqlite, Notes.search(listOf("sqlite")).firstOrNull<Note>())
+            assertNull(Notes.search(listOf("nothing")).firstOrNull<Note>())
+            assertEquals(listOf(cafe), Notes.search(listOf("oviedo")).stream<Note>().toList())
         }
     }
 
@@ -175,30 +178,30 @@ internal class SearchTest {
     fun `update and delete act on the matches`() = runTest {
         val db = database()
 
-        val updated = db.write { Notes.active("sqlite").update(buildJsonObject { put("title", "Renamed") }) }
-        val deleted = db.write { Notes.search("unfinished").delete() }
+        val updated = db.write { Notes.active(listOf("sqlite")).update(buildJsonObject { put("title", "Renamed") }) }
+        val deleted = db.write { Notes.search(listOf("unfinished")).delete() }
 
         assertEquals(2, updated)
         assertEquals(1, deleted)
-        assertEquals(setOf("Renamed"), db.titles(Notes.search("renamed")).toSet())
-        assertEquals(2, db.read { Notes.search("renamed").count() })
-        assertEquals(emptyList(), db.titles(Notes.search("draft")))
+        assertEquals(setOf("Renamed"), db.titles(Notes.search(listOf("renamed"))).toSet())
+        assertEquals(2, db.read { Notes.search(listOf("renamed")).count() })
+        assertEquals(emptyList(), db.titles(Notes.search(listOf("draft"))))
     }
 
     @Test
     fun `a trigram index matches part of a word`() = runTest {
         val db = database()
 
-        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.titles("vied")))
-        assertEquals(listOf("Kotlin"), db.titles(Notes.titles("otl")))
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.titles(listOf("vied"))))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.titles(listOf("otl"))))
     }
 
     @Test
     fun `a trigram index ignores short words next to longer ones`() = runTest {
         val db = database()
 
-        assertEquals(emptyList(), db.titles(Notes.titles("ko")))
-        assertEquals(listOf("Kotlin"), db.titles(Notes.titles("zz kotlin")))
+        assertEquals(emptyList(), db.titles(Notes.titles(listOf("ko"))))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.titles(listOf("zz", "kotlin"))))
     }
 
     @Test
@@ -207,7 +210,7 @@ internal class SearchTest {
             val db = NoSqlite(location) { +Notes }
             db.write { Notes.insert(listOf(cafe, sqlite)) }
 
-            assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb")))
+            assertEquals(listOf("SQLite"), db.titles(Notes.search(listOf("jsonb"))))
             db.close()
         }
     }
@@ -221,12 +224,12 @@ internal class SearchTest {
             assertFails {
                 db.write {
                     Notes.insert(noodles)
-                    Notes.search("cachopo").delete()
+                    Notes.search(listOf("cachopo")).delete()
                     error("rollback")
                 }
             }
-            assertEquals(0, Notes.search("noodles").count())
-            assertEquals(1, Notes.search("cachopo").count())
+            assertEquals(0, Notes.search(listOf("noodles")).count())
+            assertEquals(1, Notes.search(listOf("cachopo")).count())
         }
     }
 
@@ -235,7 +238,7 @@ internal class SearchTest {
         val db = database()
         val noodles = Note(uuid("noodles"), "Noodles", "with sqlite")
 
-        val seen = with(db) { Notes.search("noodles").observe<Note>() }
+        val seen = with(db) { Notes.search(listOf("noodles")).observe<Note>() }
         assertEquals(emptyList(), seen.first())
         db.write { Notes.insert(noodles) }
 
@@ -247,9 +250,9 @@ internal class SearchTest {
         val db = database()
 
         db.read {
-            val ranked = Notes.active("sqlite").explain()
-            val ordered = Notes.search("sqlite").explain { orderBy { "day".desc } }
-            val counted = Notes.search("sqlite").explain { where { "day" gt 1 } }
+            val ranked = Notes.active(listOf("sqlite")).explain()
+            val ordered = Notes.search(listOf("sqlite")).explain { orderBy { "day".desc } }
+            val counted = Notes.search(listOf("sqlite")).explain { where { "day" gt 1 } }
 
             for (plan in listOf(ranked, ordered, counted)) {
                 assertFalse(plan.scansTable, "$plan")
@@ -266,7 +269,7 @@ internal class SearchTest {
 
         db.read {
             // They filter with the lookup's condition alone, without the join a read uses for its rank.
-            val condition = Notes.active("sqlite").condition
+            val condition = Notes.active(listOf("sqlite")).condition
             val plan = Notes.explain(Query(condition, emptyList(), limit = Int.MAX_VALUE, offset = 0))
 
             assertFalse(plan.scansTable, "$plan")
@@ -278,7 +281,7 @@ internal class SearchTest {
     fun `a search reads as its index and words`() {
         assertEquals(
             "fts notes(title, body) Unicode61: \"sqlite\" and data ->> '$.archived' = 0",
-            Notes.active("sqlite").toString(),
+            Notes.active(listOf("sqlite")).toString(),
         )
     }
 }

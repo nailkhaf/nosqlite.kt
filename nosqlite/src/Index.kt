@@ -95,18 +95,20 @@ public sealed class Index(
         override fun toString(): String = "fts ${collection.name}(${fields.joinToString(", ")}) ${tokenizer.name}"
 
         /**
-         * The documents whose indexed fields hold every word of [text], in any order, that also match [where], as a
-         * [Lookup.Many]; reads without `orderBy` come best match first. Words are split at whitespace and quoted, so
-         * any text is safe to pass: `"sqlite json"` finds a document with both words. Each word matches as the
-         * [tokenizer] reads it, whole for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. Text without
-         * words matches nothing. Declare a function next to the index for each way it is meant to be used:
+         * The documents whose indexed fields hold every one of [words], in any field and any order, that also match
+         * [where], as a [Lookup.Many]; reads without `orderBy` come best match first. Each entry is quoted, so any
+         * text is safe to pass, and one with several words is a phrase: `listOf("new york", "pizza")` finds the two
+         * words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole words for
+         * [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. No words match nothing. Where the words come from
+         * is the caller's choice, such as `text.split(" ")`. Declare a function next to the index for each way it
+         * is meant to be used:
          * ```
          * val search = fts("title", "body")
-         * fun active(text: String) = search(text) { "archived" eq false }
+         * fun active(words: List<String>) = search(words) { "archived" eq false }
          * ```
          */
-        public operator fun invoke(text: String, where: Condition = {}): Lookup.Many =
-            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, text))
+        public operator fun invoke(words: List<String>, where: Condition = {}): Lookup.Many =
+            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, words))
     }
 }
 

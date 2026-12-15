@@ -17,21 +17,14 @@ public sealed class Where {
     internal class Or(val left: Where, val right: Where) : Where()
     internal class Not(val condition: Where) : Where()
 
-    /** The documents [index] finds for the words of [text]; never written in [WhereScope], only by a search. */
-    internal class Match(val index: Index.Fts, val text: String) : Where() {
-        /** [text] as an FTS5 query: each word quoted, so none is an operator, and all of them must match. */
+    /** The documents [index] finds for every one of [words]; never written in [WhereScope], only by a search. */
+    internal class Match(val index: Index.Fts, val words: List<String>) : Where() {
+        /** [words] as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
         val query: SqlValue.Text = SqlValue.Text(
-            words(text).joinToString(" ") { "\"${it.replace("\"", "\"\"")}\"" }
+            words.joinToString(" ", transform = ::phrase)
                 // An empty phrase matches nothing, where an empty query would be a syntax error.
                 .ifEmpty { "\"\"" },
         )
-
-        /**
-         * The words of [text], split on whitespace and U+0000. The UTF-8 round trip turns a surrogate without a pair
-         * into U+FFFD: SQLite would read it together with the closing quote, and the next word as an operator.
-         */
-        private fun words(text: String): List<String> =
-            text.encodeToByteArray().decodeToString().split(Separator).filter(String::isNotEmpty)
     }
 
     override fun toString(): String = render(inline = true).sql
@@ -465,4 +458,9 @@ internal fun Where.render(inline: Boolean = false): Fragment {
     }
 }
 
-private val Separator = Regex("[\\s\\p{Z}\\u0000]+")
+/**
+ * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip turns a surrogate
+ * without a pair into U+FFFD: SQLite would read either together with the closing quote, and what follows as syntax.
+ */
+private fun phrase(word: String): String =
+    "\"" + word.encodeToByteArray().decodeToString().replace('\u0000', ' ').replace("\"", "\"\"") + "\""
