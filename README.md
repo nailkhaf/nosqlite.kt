@@ -215,22 +215,22 @@ block to the index when the code compiles, so [check each function's plan](#chec
 
 ### Full-text indexes
 
-`fts("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
+`search("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
 calling it with words searches it:
 
 ```kotlin
 object Notes : Collection("notes") {
-    val search = fts("title", "body")                          // whole words, case and accents ignored
-    val titles = fts("title", tokenizer = Tokenizer.Trigram)   // any part of a word, three characters or more
+    val byText = search("title", "body")                        // whole words, case and accents ignored
+    val titles = search("title", tokenizer = Tokenizer.Trigram) // any part of a word, three characters or more
 
-    fun active(vararg words: String) = search(*words) { "archived" eq false }
+    fun active(vararg words: String) = byText(*words) { "archived" eq false }
 }
 
 db.read {
-    Notes.search("sqlite", "json").list<Note>()                // both words, best match first
-    Notes.search("new york", "pizza").list<Note>()             // a phrase and a word
+    Notes.byText("sqlite", "json").list<Note>()                // both words, best match first
+    Notes.byText("new york", "pizza").list<Note>()             // a phrase and a word
     Notes.active(*text.split(" ").toTypedArray()).list<Note> { limit(20) }
-    Notes.search("invoice").list<Note> { orderBy { time("updatedAt").desc } }
+    Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } }
     Notes.titles("vied").count()                               // finds "Oviedo"
 }
 ```

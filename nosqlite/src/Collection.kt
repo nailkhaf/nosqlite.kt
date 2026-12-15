@@ -18,7 +18,7 @@ import kotlin.uuid.Uuid
  *     val byAge = index("age")
  *     val byName = index("name.last", "name.first")
  *     val bySignup = index { time("signedUpAt").asc }
- *     val search = fts("name.first", "name.last", "bio")
+ *     val byText = search("name.first", "name.last", "bio")
  * }
  *
  * val db = NoSqlite({ "app.db" }) {
@@ -38,7 +38,7 @@ public abstract class Collection(public val name: String, public val tracked: Bo
     internal val indexes: List<Index.Many>
         field = mutableListOf()
 
-    internal val ftsIndexes: List<Index.Fts>
+    internal val searchIndexes: List<Index.Search>
         field = mutableListOf()
 
     /** An index on [first] and [rest], in order; with [where] only matching documents are indexed. */
@@ -63,8 +63,8 @@ public abstract class Collection(public val name: String, public val tracked: Bo
      * A full-text index on [first] and [rest], split into terms by [tokenizer]. Only these fields are indexed; one
      * that holds an array or an object is indexed as its JSON text, and a number or a boolean as its text.
      */
-    protected fun fts(first: String, vararg rest: String, tokenizer: Tokenizer = Tokenizer.Unicode61): Index.Fts =
-        ftsIndexes.register(Index.Fts(this, (listOf(first) + rest).map(::Path), tokenizer))
+    protected fun search(first: String, vararg rest: String, tokenizer: Tokenizer = Tokenizer.Unicode61): Index.Search =
+        searchIndexes.register(Index.Search(this, (listOf(first) + rest).map(::Path), tokenizer))
 
     private fun <I : Index> MutableList<I>.register(index: I): I {
         require(none { it.name == index.name }) { "Collection '$name' declares $index more than once" }

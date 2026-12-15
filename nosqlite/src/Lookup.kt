@@ -47,17 +47,18 @@ public sealed class Lookup(internal val collection: Collection) {
      * index. Reads without `orderBy` come best match first.
      */
     public class Search internal constructor(
-        private val fts: Index.Fts,
+        private val search: Index.Search,
         where: Where?,
         internal val words: List<String>,
-    ) : Many(fts, where) {
+    ) : Many(search, where) {
         // Reads join the matches with their rank, to order by it; counts and writes keep to them by rowid.
-        override val join: Fragment get() = Queries.hits(fts, words)
+        override val join: Fragment get() = Queries.hits(search, words)
 
         override fun filter(condition: Where?): Fragment =
-            Queries.where(combine(this.condition, condition), Queries.matches(fts, words))
+            Queries.where(combine(this.condition, condition), Queries.matches(search, words))
 
-        override fun toString(): String = "$index: ${listOfNotNull(words.ftsQuery.value, where).joinToString(" and ")}"
+        override fun toString(): String =
+            "$index: ${listOfNotNull(words.searchQuery.value, where).joinToString(" and ")}"
     }
 
     /** The document whose id is [value]; there is at most one. Its `id` field stores [Uuid.toString]. */

@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 /** Covers declaring full-text indexes and keeping them in sync with documents and with the file. */
-internal class FtsTest {
+internal class SearchIndexTest {
 
     @Serializable
     data class Note(
@@ -27,9 +27,9 @@ internal class FtsTest {
     )
 
     object Notes : Collection("notes") {
-        val search = fts("title", "body")
-        val byTags = fts("tags")
-        val titles = fts("title", tokenizer = Tokenizer.Trigram)
+        val byText = search("title", "body")
+        val byTags = search("tags")
+        val titles = search("title", tokenizer = Tokenizer.Trigram)
     }
 
     private val cafe = Note(uuid("cafe"), "Café in Oviedo", "Sidra and cachopo")
@@ -37,14 +37,14 @@ internal class FtsTest {
     private val kotlin = Note(uuid("kotlin"), "Kotlin", "Multiplatform sqlite driver")
 
     /** The labels of the notes [index] matches for the FTS5 query [match], sorted. */
-    private suspend fun NoSqlite.matches(index: Index.Fts, match: String): List<String> = querySql(
+    private suspend fun NoSqlite.matches(index: Index.Search, match: String): List<String> = querySql(
         """
         SELECT n.data ->> '$.title' FROM "${index.name}" f JOIN nsq_notes n ON n.rowid = f.rowid
         WHERE "${index.name}" MATCH '$match' ORDER BY 1
         """.trimIndent(),
     ).map { it.single()!! }
 
-    private suspend fun NoSqlite.ftsTables(): Set<String> = querySql(
+    private suspend fun NoSqlite.searchTables(): Set<String> = querySql(
         "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'",
     ).map { it.single()!! }.toSet()
 
@@ -52,10 +52,10 @@ internal class FtsTest {
         querySql("SELECT name FROM sqlite_schema WHERE type = 'trigger'").map { it.single()!! }.toSet()
 
     @Test
-    fun `an fts index is a contentless FTS5 table with three triggers`() = runTest {
+    fun `an search index is a contentless FTS5 table with three triggers`() = runTest {
         val db = NoSqlite { +Notes }
         db.read { }
-        val search: Index.Fts = Notes.search
+        val search: Index.Search = Notes.byText
 
         val sql = db.querySql("SELECT sql FROM sqlite_schema WHERE name = '${search.name}'").single().single()
 
@@ -64,8 +64,8 @@ internal class FtsTest {
                 "tokenize = 'unicode61 remove_diacritics 2')",
             sql,
         )
-        val ftsIndexes: List<Index.Fts> = listOf(Notes.search, Notes.byTags, Notes.titles)
-        assertEquals(ftsIndexes.map { it.name }.toSet(), db.ftsTables())
+        val searchIndexes: List<Index.Search> = listOf(Notes.byText, Notes.byTags, Notes.titles)
+        assertEquals(searchIndexes.map { it.name }.toSet(), db.searchTables())
         assertTrue(
             db.triggers().containsAll(listOf("insert", "update", "delete").map { "${search.name}_$it" }),
             "${db.triggers()}",
@@ -75,12 +75,12 @@ internal class FtsTest {
     // A name hashes the fields and the FTS5 definition: change these names only on purpose, since every file drops
     // and builds the index again when it opens.
     @Test
-    fun `fts names are stable`() {
-        val search: Index.Fts = Notes.search
-        val titles: Index.Fts = Notes.titles
+    fun `search names are stable`() {
+        val search: Index.Search = Notes.byText
+        val titles: Index.Search = Notes.titles
         assertEquals("nsq_idx_notes_39e69371e03b7303", search.name)
         assertEquals("nsq_idx_notes_62abf3d03225198d", titles.name)
-        assertEquals("fts notes(title, body) Unicode61", search.toString())
+        assertEquals("search notes(title, body) Unicode61", search.toString())
     }
 
     @Test
@@ -89,9 +89,9 @@ internal class FtsTest {
 
         db.write { Notes.insert(listOf(cafe, sqlite, kotlin)) }
 
-        assertEquals(listOf("Kotlin", "SQLite JSON"), db.matches(Notes.search, "sqlite"))
-        assertEquals(listOf("SQLite JSON"), db.matches(Notes.search, "sqlite json"))
-        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.search, "cachopo"))
+        assertEquals(listOf("Kotlin", "SQLite JSON"), db.matches(Notes.byText, "sqlite"))
+        assertEquals(listOf("SQLite JSON"), db.matches(Notes.byText, "sqlite json"))
+        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.byText, "cachopo"))
     }
 
     @Test
@@ -100,7 +100,7 @@ internal class FtsTest {
 
         db.write { Notes.insert(cafe) }
 
-        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.search, "CAFE oviedo"))
+        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.byText, "CAFE oviedo"))
     }
 
     @Test
@@ -129,9 +129,9 @@ internal class FtsTest {
 
         db.write { Notes.byId(cafe.id).update(buildJsonObject { put("title", "Café in Gijón") }) }
 
-        assertEquals(emptyList(), db.matches(Notes.search, "oviedo"))
-        assertEquals(listOf("Café in Gijón"), db.matches(Notes.search, "gijon"))
-        assertEquals(listOf("Café in Gijón"), db.matches(Notes.search, "cachopo"))
+        assertEquals(emptyList(), db.matches(Notes.byText, "oviedo"))
+        assertEquals(listOf("Café in Gijón"), db.matches(Notes.byText, "gijon"))
+        assertEquals(listOf("Café in Gijón"), db.matches(Notes.byText, "cachopo"))
     }
 
     @Test
@@ -141,7 +141,7 @@ internal class FtsTest {
 
         db.write { Notes.byId(cafe.id).update(buildJsonObject { put("archived", true) }) }
 
-        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.search, "oviedo"))
+        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.byText, "oviedo"))
     }
 
     @Test
@@ -151,8 +151,8 @@ internal class FtsTest {
 
         db.write { Notes.byId(cafe.id).update(buildJsonObject { put("body", JsonNull) }) }
 
-        assertEquals(emptyList(), db.matches(Notes.search, "cachopo"))
-        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.search, "oviedo"))
+        assertEquals(emptyList(), db.matches(Notes.byText, "cachopo"))
+        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.byText, "oviedo"))
     }
 
     @Test
@@ -165,9 +165,9 @@ internal class FtsTest {
             upsert("notes", NoSqlite.Json.encodeToJsonElement(Note.serializer(), kotlin).jsonObject)
         }
 
-        assertEquals(listOf("Café in Avilés"), db.matches(Notes.search, "aviles"))
-        assertEquals(emptyList(), db.matches(Notes.search, "oviedo"))
-        assertEquals(listOf("Kotlin"), db.matches(Notes.search, "multiplatform"))
+        assertEquals(listOf("Café in Avilés"), db.matches(Notes.byText, "aviles"))
+        assertEquals(emptyList(), db.matches(Notes.byText, "oviedo"))
+        assertEquals(listOf("Kotlin"), db.matches(Notes.byText, "multiplatform"))
     }
 
     @Test
@@ -177,8 +177,8 @@ internal class FtsTest {
 
         db.write { Notes.byId(kotlin.id).delete() }
 
-        assertEquals(listOf("SQLite JSON"), db.matches(Notes.search, "sqlite"))
-        assertEquals(listOf(listOf("1")), db.querySql("SELECT count(*) FROM \"${Notes.search.name}\""))
+        assertEquals(listOf("SQLite JSON"), db.matches(Notes.byText, "sqlite"))
+        assertEquals(listOf(listOf("1")), db.querySql("SELECT count(*) FROM \"${Notes.byText.name}\""))
     }
 
     @Test
@@ -194,36 +194,36 @@ internal class FtsTest {
             }
         }
 
-        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.search, "oviedo"))
-        assertEquals(emptyList(), db.matches(Notes.search, "kotlin"))
+        assertEquals(listOf("Café in Oviedo"), db.matches(Notes.byText, "oviedo"))
+        assertEquals(emptyList(), db.matches(Notes.byText, "kotlin"))
     }
 
     @Test
-    fun `a new fts index is filled from the documents already stored`() = runTest {
+    fun `a new search index is filled from the documents already stored`() = runTest {
         withTempFile { location ->
             val plain = object : Collection("notes") {}
             NoSqlite(location) { +plain }.apply { write { plain.insert(listOf(cafe, sqlite, kotlin)) } }.close()
 
             val db = NoSqlite(location) { +Notes }
 
-            assertEquals(listOf("Kotlin", "SQLite JSON"), db.matches(Notes.search, "sqlite"))
+            assertEquals(listOf("Kotlin", "SQLite JSON"), db.matches(Notes.byText, "sqlite"))
             db.close()
         }
     }
 
     @Test
-    fun `reopening drops a removed fts index with its triggers`() = runTest {
+    fun `reopening drops a removed search index with its triggers`() = runTest {
         withTempFile { location ->
-            val search: Index.Fts = Notes.search
+            val search: Index.Search = Notes.byText
             NoSqlite(location) { +Notes }.apply { read { } }.close()
             val fewer = object : Collection("notes") {
-                val titles = fts("title", tokenizer = Tokenizer.Trigram)
+                val titles = search("title", tokenizer = Tokenizer.Trigram)
             }
 
             val db = NoSqlite(location) { +fewer }
             db.write { fewer.insert(cafe) }
 
-            assertEquals(setOf(fewer.titles.name), db.ftsTables())
+            assertEquals(setOf(fewer.titles.name), db.searchTables())
             assertTrue(db.triggers().none { it.startsWith(search.name) }, "${db.triggers()}")
             assertEquals(
                 emptyList(),
@@ -234,45 +234,45 @@ internal class FtsTest {
     }
 
     @Test
-    fun `changing an fts index definition builds it again`() = runTest {
+    fun `changing an search index definition builds it again`() = runTest {
         withTempFile { location ->
             val words = object : Collection("notes") {
-                val search = fts("title")
+                val byText = search("title")
             }
             val trigrams = object : Collection("notes") {
-                val search = fts("title", tokenizer = Tokenizer.Trigram)
+                val byText = search("title", tokenizer = Tokenizer.Trigram)
             }
             NoSqlite(location) { +words }.apply { write { words.insert(cafe) } }.close()
 
             val db = NoSqlite(location) { +trigrams }
 
-            assertTrue(words.search.name != trigrams.search.name)
-            assertEquals(setOf(trigrams.search.name), db.ftsTables())
-            assertEquals(listOf("Café in Oviedo"), db.matches(trigrams.search, "vied"))
+            assertTrue(words.byText.name != trigrams.byText.name)
+            assertEquals(setOf(trigrams.byText.name), db.searchTables())
+            assertEquals(listOf("Café in Oviedo"), db.matches(trigrams.byText, "vied"))
             db.close()
         }
     }
 
     @Test
-    fun `reopening keeps an fts index and its rows`() = runTest {
+    fun `reopening keeps an search index and its rows`() = runTest {
         withTempFile { location ->
             NoSqlite(location) { +Notes }.apply { write { Notes.insert(cafe) } }.close()
 
             val db = NoSqlite(location) { +Notes }
             db.write { Notes.insert(kotlin) }
 
-            assertEquals(listOf(listOf("2")), db.querySql("SELECT count(*) FROM \"${Notes.search.name}\""))
+            assertEquals(listOf(listOf("2")), db.querySql("SELECT count(*) FROM \"${Notes.byText.name}\""))
             db.close()
         }
     }
 
     @Test
-    fun `another collection's fts index is left alone`() = runTest {
+    fun `another collection's search index is left alone`() = runTest {
         val notes = object : Collection("notes") {
-            val search = fts("title")
+            val byText = search("title")
         }
         val archive = object : Collection("notes_archive") {
-            val search = fts("title")
+            val byText = search("title")
         }
         val db = NoSqlite {
             +notes
@@ -280,7 +280,7 @@ internal class FtsTest {
         }
         db.read { }
 
-        assertEquals(setOf(notes.search.name, archive.search.name), db.ftsTables())
+        assertEquals(setOf(notes.byText.name, archive.byText.name), db.searchTables())
     }
 
     // The index keys rows by rowid; VACUUM keeps the rowids of a table that has an index, as every collection's has.
@@ -296,22 +296,22 @@ internal class FtsTest {
 
             val reopened = NoSqlite(location) { +Notes }
 
-            assertEquals(listOf("Café in Oviedo"), reopened.matches(Notes.search, "oviedo"))
-            assertEquals(listOf("note 200"), reopened.matches(Notes.search, "200"))
-            assertEquals(listOf(listOf("101")), reopened.querySql("SELECT count(*) FROM \"${Notes.search.name}\""))
+            assertEquals(listOf("Café in Oviedo"), reopened.matches(Notes.byText, "oviedo"))
+            assertEquals(listOf("note 200"), reopened.matches(Notes.byText, "200"))
+            assertEquals(listOf(listOf("101")), reopened.querySql("SELECT count(*) FROM \"${Notes.byText.name}\""))
             reopened.close()
         }
     }
 
     @Test
-    fun `the same fts index declared twice is rejected`() {
+    fun `the same search index declared twice is rejected`() {
         val error = assertFailsWith<IllegalArgumentException> {
             object : Collection("twice") {
-                val first = fts("title")
-                val second = fts("title")
+                val first = search("title")
+                val second = search("title")
             }
         }
 
-        assertEquals("Collection 'twice' declares fts twice(title) Unicode61 more than once", error.message)
+        assertEquals("Collection 'twice' declares search twice(title) Unicode61 more than once", error.message)
     }
 }

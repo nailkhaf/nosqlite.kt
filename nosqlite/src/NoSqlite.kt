@@ -136,8 +136,8 @@ internal suspend fun createSchema(tables: Schema) {
     Queries.createTrackingState.execute()
     Queries.seedTrackingState.execute()
     val indexes = Queries.managedIndexes.execute()
-    val ftsIndexes = Queries.managedFts.execute()
-    for (collection in tables.declared) createSchema(collection, indexes, ftsIndexes)
+    val searchIndexes = Queries.managedSearchIndexes.execute()
+    for (collection in tables.declared) createSchema(collection, indexes, searchIndexes)
 }
 
 // Indexes are matched by name, which hashes their definition: undeclared ones are dropped, new ones created.
@@ -148,7 +148,7 @@ context(_: Connection)
 internal suspend fun createSchema(
     collection: Collection,
     indexes: Map<String, Set<String>>,
-    ftsIndexes: Map<String, Set<String>>,
+    searchIndexes: Map<String, Set<String>>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
     val table = tableName(collection.name)
@@ -156,13 +156,13 @@ internal suspend fun createSchema(
     val wantedIndexes = collection.indexes.associateBy { it.name }
     for (name in currentIndexes - wantedIndexes.keys) Queries.dropIndex(name).execute()
     for (index in (wantedIndexes - currentIndexes).values) Queries.createIndex(index).execute()
-    val currentFts = ftsIndexes[table].orEmpty()
-    val wantedFts = collection.ftsIndexes.associateBy { it.name }
-    for (name in currentFts - wantedFts.keys) {
-        for (command in Queries.dropFts(name)) command.execute()
+    val currentSearchIndexes = searchIndexes[table].orEmpty()
+    val wantedSearchIndexes = collection.searchIndexes.associateBy { it.name }
+    for (name in currentSearchIndexes - wantedSearchIndexes.keys) {
+        for (command in Queries.dropSearchIndex(name)) command.execute()
     }
-    for (index in (wantedFts - currentFts).values) {
-        for (command in Queries.createFts(index)) command.execute()
+    for (index in (wantedSearchIndexes - currentSearchIndexes).values) {
+        for (command in Queries.createSearchIndex(index)) command.execute()
     }
     if (collection.tracked) {
         for (trigger in Queries.trackingTriggers(collection.name)) trigger.execute()
