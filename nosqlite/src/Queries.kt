@@ -45,11 +45,7 @@ internal object Queries {
             WHERE type = 'index' AND name GLOB '$INDEX_PREFIX*'
         """.trimIndent(),
         encode = {},
-        decode = {
-            val grouped = mutableMapOf<String, MutableList<String>>()
-            while (step()) grouped.getOrPut(getText(0)) { mutableListOf() } += getText(1)
-            grouped
-        },
+        decode = byTable,
     )
 
     fun idIndexName(collection: String): String = indexName(collection, "id")
@@ -65,15 +61,19 @@ internal object Queries {
 
     fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
 
-    /** Every full-text index's table. FTS5's own shadow tables are plain tables, so they are left out. */
-    val managedFts: Statement<Unit, List<String>> = Statement(
+    /**
+     * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
+     * plain tables, so they are left out.
+     */
+    val managedFts: Statement<Unit, Map<String, List<String>>> = Statement(
         sql = """
-            SELECT name
-            FROM sqlite_schema
-            WHERE type = 'table' AND name GLOB '$INDEX_PREFIX*' AND sql LIKE 'CREATE VIRTUAL TABLE%'
+            SELECT inserts.tbl_name, fts.name
+            FROM sqlite_schema AS fts
+            JOIN sqlite_schema AS inserts ON inserts.type = 'trigger' AND inserts.name = fts.name || '_insert'
+            WHERE fts.type = 'table' AND fts.name GLOB '$INDEX_PREFIX*' AND fts.sql LIKE 'CREATE VIRTUAL TABLE%'
         """.trimIndent(),
         encode = {},
-        decode = rows { getText(0) },
+        decode = byTable,
     )
 
     /**
@@ -331,6 +331,13 @@ internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}
 
 private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
+
+/** Rows of a table name and an object name, grouped by table. */
+private val byTable: SQLiteStatement.() -> Map<String, List<String>> = {
+    val grouped = mutableMapOf<String, MutableList<String>>()
+    while (step()) grouped.getOrPut(getText(0)) { mutableListOf() } += getText(1)
+    grouped
+}
 
 // A row per document a write touched, counted as they come: androidx.sqlite has no changes().
 private const val RETURNING = " RETURNING 1;"

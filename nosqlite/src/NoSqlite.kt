@@ -141,14 +141,14 @@ internal suspend fun createSchema(tables: Schema) {
 }
 
 // Indexes are matched by name, which hashes their definition: undeclared ones are dropped, new ones created.
-// Full-text indexes are matched the same way, among the tables named like this collection's indexes.
+// Full-text indexes are matched the same way.
 // A tracked collection also gets its temp triggers on this connection. The id index is not one of these:
 // [Queries.createTable] makes it, and this step only leaves its fixed name in place.
 context(_: Connection)
 internal suspend fun createSchema(
     collection: Collection,
     indexes: Map<String, List<String>>,
-    ftsIndexes: List<String>,
+    ftsIndexes: Map<String, List<String>>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
     val current = indexes[tableName(collection.name)].orEmpty()
@@ -156,8 +156,7 @@ internal suspend fun createSchema(
     val idIndex = Queries.idIndexName(collection.name)
     current.filter { it != idIndex && it !in wanted }.forEach { Queries.dropIndex(it).execute() }
     wanted.filterKeys { it !in current }.values.forEach { Queries.createIndex(it).execute() }
-    val prefix = indexName(collection.name, "")
-    val currentFts = ftsIndexes.filter { it.startsWith(prefix) && it.removePrefix(prefix).matches(Hash) }
+    val currentFts = ftsIndexes[tableName(collection.name)].orEmpty()
     val wantedFts = collection.ftsIndexes.associateBy { it.name }
     for (name in currentFts.filter { it !in wantedFts }) {
         for (command in Queries.dropFts(name)) command.execute()
@@ -169,6 +168,3 @@ internal suspend fun createSchema(
         for (trigger in Queries.trackingTriggers(collection.name)) trigger.execute()
     }
 }
-
-/** The hash that ends a declared index's name, [fnv1a64]'s 16 hex digits; another collection's names have more. */
-private val Hash = Regex("[0-9a-f]{16}")
