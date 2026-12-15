@@ -27,21 +27,11 @@ public sealed class Where {
         )
 
         /**
-         * The words of [text], split on whitespace. U+0000 and surrogates without a pair split words too: SQLite
-         * would read them together with the closing quote that follows, and the next word as an operator.
+         * The words of [text], split on whitespace and U+0000. The UTF-8 round trip turns a surrogate without a pair
+         * into U+FFFD: SQLite would read it together with the closing quote, and the next word as an operator.
          */
-        private fun words(text: String): List<String> {
-            val separated = CharArray(text.length) { i ->
-                val char = text[i]
-                val broken = when {
-                    char.isHighSurrogate() -> text.getOrNull(i + 1)?.isLowSurrogate() != true
-                    char.isLowSurrogate() -> text.getOrNull(i - 1)?.isHighSurrogate() != true
-                    else -> char == '\u0000'
-                }
-                if (broken || char.isWhitespace()) ' ' else char
-            }
-            return separated.concatToString().split(' ').filter(String::isNotEmpty)
-        }
+        private fun words(text: String): List<String> =
+            text.encodeToByteArray().decodeToString().split(Separator).filter(String::isNotEmpty)
     }
 
     override fun toString(): String = render(inline = true).sql
@@ -474,3 +464,5 @@ internal fun Where.render(inline: Boolean = false): Fragment {
         }
     }
 }
+
+private val Separator = Regex("[\\s\\p{Z}\\u0000]+")
