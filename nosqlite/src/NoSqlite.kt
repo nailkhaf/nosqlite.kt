@@ -129,30 +129,41 @@ public suspend fun <R> NoSqlite.write(
 ): R = pool().write(onCommit = ::committed, untracked = untracked, block = block)
 
 // Creates the queue and the declared collections; safe to run again. Existing tables are never dropped.
-// One read of every managed index, then each collection is checked against that.
+// One read of every managed index and full-text index, then each collection is checked against those.
 context(_: Connection)
 internal suspend fun createSchema(tables: Schema) {
     Queries.createPendingChanges.execute()
     Queries.createTrackingState.execute()
     Queries.seedTrackingState.execute()
     val indexes = Queries.managedIndexes.execute()
-    for (collection in tables.declared) createSchema(collection, indexes)
+    val ftsIndexes = Queries.managedFts.execute()
+    for (collection in tables.declared) createSchema(collection, indexes, ftsIndexes)
 }
 
 // Indexes are matched by name, which hashes their definition: undeclared ones are dropped, new ones created.
+// Full-text indexes are matched the same way.
 // A tracked collection also gets its temp triggers on this connection. The id index is not one of these:
 // [Queries.createTable] makes it, and this step only leaves its fixed name in place.
 context(_: Connection)
 internal suspend fun createSchema(
     collection: Collection,
-    indexes: Map<String, List<String>>,
+    indexes: Map<String, Set<String>>,
+    ftsIndexes: Map<String, Set<String>>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
-    val current = indexes[tableName(collection.name)].orEmpty()
-    val wanted = collection.indexes.associateBy { it.name }
-    val idIndex = Queries.idIndexName(collection.name)
-    current.filter { it != idIndex && it !in wanted }.forEach { Queries.dropIndex(it).execute() }
-    wanted.filterKeys { it !in current }.values.forEach { Queries.createIndex(it).execute() }
+    val table = tableName(collection.name)
+    val currentIndexes = indexes[table].orEmpty() - Queries.idIndexName(collection.name)
+    val wantedIndexes = collection.indexes.associateBy { it.name }
+    for (name in currentIndexes - wantedIndexes.keys) Queries.dropIndex(name).execute()
+    for (index in (wantedIndexes - currentIndexes).values) Queries.createIndex(index).execute()
+    val currentFts = ftsIndexes[table].orEmpty()
+    val wantedFts = collection.ftsIndexes.associateBy { it.name }
+    for (name in currentFts - wantedFts.keys) {
+        for (command in Queries.dropFts(name)) command.execute()
+    }
+    for (index in (wantedFts - currentFts).values) {
+        for (command in Queries.createFts(index)) command.execute()
+    }
     if (collection.tracked) {
         for (trigger in Queries.trackingTriggers(collection.name)) trigger.execute()
     }

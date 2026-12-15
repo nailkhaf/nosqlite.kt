@@ -3,9 +3,10 @@ package io.github.nailkhaf.nosqlite
 import kotlin.uuid.Uuid
 
 /**
- * An SQLite index on a [Collection]: either a declared index over document fields ([Many]), or the built-in unique
- * index on every document's `id` ([Id]). Declared indexes are synced when the database opens; each one's name is
- * `nsq_idx_<collection>_<hash>`, so a changed index is dropped and created again and a removed one dropped.
+ * An SQLite index on a [Collection]: a declared index over document fields ([Many]), a declared full-text index
+ * ([Fts]), or the built-in unique index on every document's `id` ([Id]). Declared indexes are synced when the
+ * database opens; each one's name is `nsq_idx_<collection>_<hash>`, so a changed index is dropped and created again
+ * and a removed one dropped.
  */
 public sealed class Index(
     internal val collection: Collection,
@@ -68,6 +69,51 @@ public sealed class Index(
          */
         public operator fun invoke(reversed: Boolean = false): Lookup.Many = Lookup.Many(this, where = null, reversed)
     }
+
+    /**
+     * A full-text index over [fields], declared with `fts(...)`: an FTS5 table that holds only the index, keyed by
+     * each document's rowid, with no copy of the text. Triggers stored in the file keep it in sync with every write,
+     * and it is named like a declared index, so a changed one is dropped and built again when the database opens.
+     */
+    public class Fts internal constructor(
+        collection: Collection,
+        internal val fields: List<Path>,
+        internal val tokenizer: Tokenizer,
+    ) : Index(collection, keys = emptyList(), where = null) {
+        /** The FTS5 table's columns, `c0`, `c1`, …, one per field in order: field names can be FTS5 keywords. */
+        internal val columns: List<String> = fields.indices.map { "c$it" }
+
+        /** What the index is made of, as SQL: the part of `CREATE VIRTUAL TABLE` after `USING`. */
+        internal val definition: String =
+            "fts5(${columns.joinToString(", ")}, content = '', contentless_delete = 1, " +
+                "tokenize = '${tokenizer.sql}')"
+
+        override val name: String =
+            indexName(collection.name, fnv1a64(fields.joinToString(", ") { it.sql } + " " + definition))
+
+        override fun toString(): String = "fts ${collection.name}(${fields.joinToString(", ")}) ${tokenizer.name}"
+    }
+}
+
+/**
+ * How an [Index.Fts] splits text into the terms it indexes and searches, one of SQLite's FTS5 tokenizers. Each
+ * ignores case.
+ */
+public enum class Tokenizer(internal val sql: String) {
+    /**
+     * Whole words, split at anything that isn't a letter or a digit, accents ignored: `cafe` finds `Café`. Fits any
+     * language that separates words with spaces.
+     */
+    Unicode61("unicode61 remove_diacritics 2"),
+
+    /** [Unicode61], with English words reduced to their stem, so `running` finds `run`. English text only. */
+    Porter("porter unicode61 remove_diacritics 2"),
+
+    /**
+     * Any run of three characters or more inside a word, accents ignored: `vied` finds `Oviedo`. Fits search as you
+     * type and text without spaces; its index is several times larger, and one or two characters find nothing.
+     */
+    Trigram("trigram remove_diacritics 1"),
 }
 
 /** Prefix of every SQLite object nosqlite creates. */

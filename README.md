@@ -15,6 +15,7 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
+- Full-text indexes (SQLite FTS5) on chosen fields, synced when the database opens and kept current by triggers
 - Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
   query plans with `explain`
 - Reading one row at a time from an open cursor (`stream`)
@@ -116,7 +117,8 @@ A collection is a name and its indexes. Declare each one as an object extending 
 Collection("notes")`, and declare its indexes there with `index(...)`. A database lists the collections it serves,
 `NoSqlite({ "app.db" }) { +Users }`, and creates their tables and indexes on the first `read` or `write`.
 A collection's table is `nsq_<collection>`, its indexes are `nsq_idx_<collection>_` plus a suffix, and its triggers
-are `nsq_<collection>_` plus a suffix. Collection names can't start with `idx`.
+are `nsq_<collection>_` plus a suffix. A full-text index is a table named like an index, with FTS5's own tables and
+its triggers named after it. Collection names can't start with `idx`.
 Using a collection it doesn't list fails with `NoSqliteException.CollectionNotDeclared`.
 A collection's name is permanent. Opening a database without listing a collection leaves that collection's table
 and documents in place.
@@ -209,6 +211,35 @@ so SQLite walks the index and never sorts. A lookup finds any number: `list<T> {
 `exists { condition }`, `update(value)` and `delete()` return the documents, how many there were, or whether any
 matched, and `stream<T> { }` and `observe<T> { }` stream or observe them, as on a collection. Nothing ties the
 block to the index when the code compiles, so [check each function's plan](#checking-a-query-plan) once.
+
+### Full-text indexes
+
+`fts("title", "body")` declares a full-text index on those fields, next to the collection's other indexes:
+
+```kotlin
+object Notes : Collection("notes") {
+    val search = fts("title", "body")                          // whole words, case and accents ignored
+    val titles = fts("title", tokenizer = Tokenizer.Trigram)   // any part of a word, three characters or more
+}
+```
+
+Only the named fields are indexed. A field that holds an array or an object is indexed as its JSON text, so each
+string in `"tags"` is a word, and a number or a boolean as its text. The tokenizer decides what a word is:
+
+- `Tokenizer.Unicode61`, the default: whole words in any language that separates them with spaces, case and accents
+  ignored, so `cafe` finds `Café`.
+- `Tokenizer.Porter`: as `Unicode61`, with English words reduced to their stem, so `running` finds `run`.
+- `Tokenizer.Trigram`: any part of a word three characters long or more, so `vied` finds `Oviedo`; its index is
+  several times larger, and one or two characters find nothing.
+
+Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each
+document's rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
+`upsert(collection, document)` by name included; an update re-indexes a document only when an indexed field changed.
+Like an index, it is named `nsq_idx_<collection>_` plus a hash of its fields and tokenizer: a new one is built from
+the documents already stored when the database opens, a changed one built again, and a removed one dropped with its
+triggers. `VACUUM` keeps the rowids of a table that has an index, which every collection's table has. The default
+`BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a full-text index fails
+to open with SQLite's `no such module: fts5`.
 
 ### Ids
 

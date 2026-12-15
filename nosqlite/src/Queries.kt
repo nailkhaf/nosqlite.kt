@@ -38,18 +38,14 @@ internal object Queries {
     )
 
     /** Every managed index name, by table. Indexes nosqlite does not name are left out. */
-    val managedIndexes: Statement<Unit, Map<String, List<String>>> = Statement(
+    val managedIndexes: Statement<Unit, Map<String, Set<String>>> = Statement(
         sql = """
             SELECT tbl_name, name
             FROM sqlite_schema
             WHERE type = 'index' AND name GLOB '$INDEX_PREFIX*'
         """.trimIndent(),
         encode = {},
-        decode = {
-            val grouped = mutableMapOf<String, MutableList<String>>()
-            while (step()) grouped.getOrPut(getText(0)) { mutableListOf() } += getText(1)
-            grouped
-        },
+        decode = byTable,
     )
 
     fun idIndexName(collection: String): String = indexName(collection, "id")
@@ -64,6 +60,72 @@ internal object Queries {
     )
 
     fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
+
+    /**
+     * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
+     * plain tables, so they are left out.
+     */
+    val managedFts: Statement<Unit, Map<String, Set<String>>> = Statement(
+        sql = """
+            SELECT inserts.tbl_name, fts.name
+            FROM sqlite_schema AS fts
+            JOIN sqlite_schema AS inserts ON inserts.type = 'trigger' AND inserts.name = fts.name || '_insert'
+            WHERE fts.type = 'table' AND fts.name GLOB '$INDEX_PREFIX*' AND fts.sql LIKE 'CREATE VIRTUAL TABLE%'
+        """.trimIndent(),
+        encode = {},
+        decode = byTable,
+    )
+
+    /**
+     * The full-text index's FTS5 table, its triggers, then the rows of the documents already stored. The triggers are
+     * `<table>_insert`, `_update` and `_delete`, stored in `main` like the id trigger, as they read only `OLD` and
+     * `NEW`. FTS5 keys a row by its document's rowid: `VACUUM` keeps the rowids of a table with an index, and every
+     * collection has its id index. An update re-indexes the document only when one of its fields changed, by a delete
+     * and an insert: an upsert's `ON CONFLICT` overrides the conflict clause of a statement in a trigger it fires, so
+     * an `INSERT OR REPLACE` there would add the new terms beside the old ones.
+     */
+    fun createFts(index: Index.Fts): List<Command<Unit>> {
+        val fts = identifier(index.name)
+        val table = table(index.collection.name)
+        val columns = index.columns.joinToString(", ")
+        fun values(row: String) = index.fields.joinToString(", ") { "$row.${it.sql}" }
+        val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
+        return listOf(
+            command("CREATE VIRTUAL TABLE $fts USING ${index.definition};"),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_insert")}
+            AFTER INSERT ON $table
+            BEGIN
+                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+            END;
+            """.trimIndent()),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_update")}
+            AFTER UPDATE ON $table
+            WHEN $changed
+            BEGIN
+                DELETE FROM $fts WHERE rowid = OLD.rowid;
+                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+            END;
+            """.trimIndent()),
+            command("""
+            CREATE TRIGGER main.${identifier("${index.name}_delete")}
+            AFTER DELETE ON $table
+            BEGIN
+                DELETE FROM $fts WHERE rowid = OLD.rowid;
+            END;
+            """.trimIndent()),
+            command(
+                "INSERT INTO $fts (rowid, $columns) " +
+                    "SELECT rowid, ${index.fields.joinToString(", ") { it.sql }} FROM $table;",
+            ),
+        )
+    }
+
+    /** Drops the full-text index table [name], its shadow tables with it, and its triggers. */
+    fun dropFts(name: String): List<Command<Unit>> =
+        listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
+            command("DROP TABLE ${identifier(name)};")
 
     fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
         selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
@@ -269,6 +331,13 @@ internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}
 
 private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
+
+/** Rows of a table name and an object name, grouped by table. */
+private val byTable: SQLiteStatement.() -> Map<String, Set<String>> = {
+    val grouped = mutableMapOf<String, MutableSet<String>>()
+    while (step()) grouped.getOrPut(getText(0)) { mutableSetOf() } += getText(1)
+    grouped
+}
 
 // A row per document a write touched, counted as they come: androidx.sqlite has no changes().
 private const val RETURNING = " RETURNING 1;"
