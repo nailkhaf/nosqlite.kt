@@ -459,8 +459,9 @@ internal fun Where.render(inline: Boolean = false): Fragment {
 }
 
 /**
- * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip turns a surrogate
- * without a pair into U+FFFD: SQLite would read either together with the closing quote, and what follows as syntax.
+ * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip replaces a surrogate
+ * without a pair (`?` on the JVM, U+FFFD on Native): SQLite would read either together with the closing quote, and
+ * what follows as syntax.
  */
 private fun phrase(word: String): String =
     "\"" + word.encodeToByteArray().decodeToString().replace('\u0000', ' ').replace("\"", "\"\"") + "\""

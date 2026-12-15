@@ -123,6 +123,20 @@ internal class SearchTest {
     }
 
     @Test
+    fun `a document field named rank keeps the best match order`() = runTest {
+        val db = NoSqlite { +Notes }
+        val once = Note(uuid("once"), "Once", "a long body that names sqlite one time among many other words")
+        val often = Note(uuid("often"), "SQLite sqlite", "sqlite")
+
+        db.write {
+            Notes.insert(listOf(once, often))
+            Notes.search("sqlite").update(buildJsonObject { put("rank", 2) })
+        }
+
+        assertEquals(listOf("SQLite sqlite", "Once"), db.titles(Notes.search("sqlite")) { where { "rank" eq 2 } })
+    }
+
+    @Test
     fun `orderBy replaces the best match order`() = runTest {
         val db = database()
 

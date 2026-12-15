@@ -80,15 +80,18 @@ internal fun Lookup.Many.withCondition(query: Query): Query {
         match = match,
         orderBy = query.orderBy.ifEmpty {
             val fixed = condition?.fixedFields().orEmpty()
-            val keys = index.keys.dropWhile { it.path.field in fixed }
+            val keys = index.keys.dropWhile { it.path.sql in fixed }
             if (reversed) keys.map { Order(it.path, descending = !it.descending) } else keys
         },
     )
 }
 
-/** The fields this condition holds to one value: those compared with `eq` at its top level or under `and`. */
+/**
+ * The fields this condition holds to one value, as SQL: those compared with `eq` at its top level or under `and`. As
+ * SQL, a document field named `rank` is not a search's [Rank].
+ */
 private fun Where.fixedFields(): Set<String> = when (this) {
-    is Where.Compare -> if (comparison == Comparison.Eq) setOf(path.field) else emptySet()
+    is Where.Compare -> if (comparison == Comparison.Eq) setOf(path.sql) else emptySet()
     is Where.And -> left.fixedFields() + right.fixedFields()
     else -> emptySet()
 }
