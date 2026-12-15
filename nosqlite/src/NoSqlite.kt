@@ -151,17 +151,17 @@ internal suspend fun createSchema(
     ftsIndexes: Map<String, List<String>>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
-    val current = indexes[tableName(collection.name)].orEmpty()
-    val wanted = collection.indexes.associateBy { it.name }
-    val idIndex = Queries.idIndexName(collection.name)
-    current.filter { it != idIndex && it !in wanted }.forEach { Queries.dropIndex(it).execute() }
-    wanted.filterKeys { it !in current }.values.forEach { Queries.createIndex(it).execute() }
-    val currentFts = ftsIndexes[tableName(collection.name)].orEmpty()
+    val table = tableName(collection.name)
+    val currentIndexes = indexes[table].orEmpty() - Queries.idIndexName(collection.name)
+    val wantedIndexes = collection.indexes.associateBy { it.name }
+    for (name in currentIndexes - wantedIndexes.keys) Queries.dropIndex(name).execute()
+    for (index in (wantedIndexes - currentIndexes).values) Queries.createIndex(index).execute()
+    val currentFts = ftsIndexes[table].orEmpty()
     val wantedFts = collection.ftsIndexes.associateBy { it.name }
-    for (name in currentFts.filter { it !in wantedFts }) {
+    for (name in currentFts - wantedFts.keys) {
         for (command in Queries.dropFts(name)) command.execute()
     }
-    for (index in wantedFts.filterKeys { it !in currentFts }.values) {
+    for (index in (wantedFts - currentFts).values) {
         for (command in Queries.createFts(index)) command.execute()
     }
     if (collection.tracked) {
