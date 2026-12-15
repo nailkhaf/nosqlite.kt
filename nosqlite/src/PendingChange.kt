@@ -39,10 +39,12 @@ public val PendingChange.documentId: Uuid
  * The pending changes recorded so far, in the order they were recorded: at most [limit], after skipping [offset].
  * [limit] must be positive and [offset] not negative.
  */
-context(_: ReadScope)
+context(scope: ReadScope)
 public suspend fun pendingChanges(limit: Int = Int.MAX_VALUE, offset: Int = 0): List<PendingChange> {
     require(limit > 0) { "Limit must be positive: $limit" }
     require(offset >= 0) { "Offset must not be negative: $offset" }
+    // The queue changes with every tracked collection, and when rows are removed.
+    scope.read += scope.pool.schema.tracked + PENDING_CHANGES_REMOVED
     return context(connection()) { Queries.pendingChanges.execute(limit to offset) }
 }
 
@@ -53,7 +55,7 @@ public suspend fun pendingChanges(limit: Int = Int.MAX_VALUE, offset: Int = 0): 
  */
 context(db: NoSqlite)
 public fun observePendingChanges(limit: Int = Int.MAX_VALUE, offset: Int = 0): Flow<List<PendingChange>> =
-    db.observe(db.tables.tracked + PENDING_CHANGES_REMOVED) { pendingChanges(limit, offset) }
+    db.observe { pendingChanges(limit, offset) }
 
 /** Deletes exactly these rows. A change written after they were read stays. */
 context(_: WriteScope)

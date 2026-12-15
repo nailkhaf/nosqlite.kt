@@ -255,10 +255,15 @@ internal fun <T> decode(collection: String, serializer: KSerializer<T>, row: SQL
     throw NoSqliteException.DecodingFailed(collection, e)
 }
 
-/** Runs [block] on the transaction's connection, with SQLite's errors about this collection made typed. */
-context(_: ReadScope)
-internal suspend fun <R> Collection.withConnection(block: suspend context(Connection) () -> R): R =
-    mapErrors(name) { context(connection()) { block() } }
+/**
+ * Runs [block] on the transaction's connection, with SQLite's errors about this collection made typed, and records
+ * that the transaction read this collection.
+ */
+context(scope: ReadScope)
+internal suspend fun <R> Collection.withConnection(block: suspend context(Connection) () -> R): R {
+    scope.read += name
+    return mapErrors(name) { context(connection()) { block() } }
+}
 
 /** A write, with SQLite's errors about this collection made typed. */
 context(_: WriteScope)

@@ -148,6 +148,90 @@ internal class ObserveTest {
     }
 
     @Test
+    fun `a block over two collections runs once per write that changes either`() = runTest {
+        val db = database()
+        var runs = 0
+        val counts = collect(db.observe { runs++; Users.count() to Notes.count() })
+
+        db.write {
+            Users.insert(ada)
+            Notes.insert(note)
+        }
+        db.write { Notes.byId(uuid("note")).delete() }
+
+        assertEquals(listOf(0L to 0L, 1L to 1L, 1L to 0L), counts)
+        assertEquals(3, runs)
+    }
+
+    @Test
+    fun `a write to a collection the block did not read does not run it`() = runTest {
+        val db = database()
+        var runs = 0
+        val users = collect(db.observe { runs++; Users.list<User>() })
+
+        db.write { Notes.insert(note) }
+
+        assertEquals(listOf(emptyList<User>()), users)
+        assertEquals(1, runs)
+    }
+
+    @Test
+    fun `writes landing during a block are folded into one more run`() = runTest {
+        val db = database()
+        var runs = 0
+        val counts = mutableListOf<Pair<Long, Long>>()
+        backgroundScope.launch { db.observe { runs++; Users.count() to Notes.count() }.toList(counts) }
+        runCurrent()
+
+        db.write { Users.insert(ada) }
+        db.write { Notes.insert(note) }
+        db.write { Users.insert(alan) }
+        runCurrent()
+
+        assertEquals(listOf(0L to 0L, 2L to 1L), counts)
+        assertEquals(2, runs)
+    }
+
+    @Test
+    fun `each run watches the collections it read`() = runTest {
+        val db = database()
+        var runs = 0
+        // Notes are read only while there are no users.
+        val found = collect(db.observe { runs++; if (Users.exists()) -1L else Notes.count() })
+
+        db.write { Users.insert(ada) }
+        db.write { Notes.insert(note) }
+        assertEquals(2, runs)
+
+        db.write { Users.byId(ada.id).delete() }
+
+        assertEquals(listOf(0L, -1L, 1L), found)
+        assertEquals(3, runs)
+    }
+
+    @Test
+    fun `a stream in the block is watched`() = runTest {
+        val db = database()
+        val users = collect(db.observe { Users.stream<User>().toList() })
+
+        db.write { Users.insert(ada) }
+
+        assertEquals(listOf(emptyList(), listOf(ada)), users)
+    }
+
+    @Test
+    fun `a savepoint hands the collections it read to the enclosing write`() = runTest {
+        val db = database()
+
+        val read = db.write {
+            db.write { Notes.count() }
+            collectionsRead()
+        }
+
+        assertEquals(setOf("notes"), read)
+    }
+
+    @Test
     fun `a committed write bumps each collection it changed once`() = runTest {
         val db = database()
 

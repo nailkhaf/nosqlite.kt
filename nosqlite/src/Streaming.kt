@@ -24,6 +24,7 @@ internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Fl
     val select = Queries.selectSql(name, query)
     return flow {
         check(scope.isCurrent()) { "A stream can only be collected inside the read or write that made it" }
+        scope.read += name
         // Connection.statement keeps the statement out of the cache while it is collected, so the collector can run
         // queries, this one too, and closes it when the collection stops early.
         mapErrors(name) {
