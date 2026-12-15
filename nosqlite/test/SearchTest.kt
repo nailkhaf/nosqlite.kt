@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -73,6 +74,27 @@ internal class SearchTest {
             db.read { Notes.search(text).list<Note>() }
         }
         assertEquals(listOf("SQLite"), db.titles(Notes.search("\"jsonb\"")))
+    }
+
+    @Test
+    fun `broken characters cannot turn a word into an operator`() = runTest {
+        val db = database()
+
+        // A lone high surrogate would take the closing quote with it, and OR would join the words.
+        assertEquals(emptyList(), db.titles(Notes.search("cachopo\uD83D OR kotlin\uD83D")))
+        assertEquals(emptyList(), db.titles(Notes.search("sqlite\uD83D NOT cachopo")))
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search("cachopo\u0000")))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search("\uDC00jsonb\u0000")))
+        assertEquals(0, db.write { Notes.search("cachopo\uD83D OR kotlin\uD83D").delete() })
+        assertEquals(listOf("Café in Oviedo"), db.titles(Notes.search("cachopo \uD83D\uDE00")))
+    }
+
+    @Test
+    fun `any whitespace separates words`() = runTest {
+        val db = database()
+
+        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb\u3000sqlite")))
+        assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb\u00A0sqlite")))
     }
 
     @Test
@@ -172,6 +194,43 @@ internal class SearchTest {
     }
 
     @Test
+    fun `a trigram index ignores short words next to longer ones`() = runTest {
+        val db = database()
+
+        assertEquals(emptyList(), db.titles(Notes.titles("ko")))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.titles("zz kotlin")))
+    }
+
+    @Test
+    fun `a reader of a file searches`() = runTest {
+        withTempFile { location ->
+            val db = NoSqlite(location) { +Notes }
+            db.write { Notes.insert(listOf(cafe, sqlite)) }
+
+            assertEquals(listOf("SQLite"), db.titles(Notes.search("jsonb")))
+            db.close()
+        }
+    }
+
+    @Test
+    fun `a rolled back savepoint takes its words with it`() = runTest {
+        val db = database()
+        val noodles = Note(uuid("noodles"), "Noodles")
+
+        db.write {
+            assertFails {
+                db.write {
+                    Notes.insert(noodles)
+                    Notes.search("cachopo").delete()
+                    error("rollback")
+                }
+            }
+            assertEquals(0, Notes.search("noodles").count())
+            assertEquals(1, Notes.search("cachopo").count())
+        }
+    }
+
+    @Test
     fun `observe reads the matches again after a write`() = runTest {
         val db = database()
         val noodles = Note(uuid("noodles"), "Noodles", "with sqlite")
@@ -198,6 +257,20 @@ internal class SearchTest {
             }
             assertEquals(emptyList(), ranked.sortedKeys)
             assertEquals(listOf("day"), ordered.sortedKeys)
+        }
+    }
+
+    @Test
+    fun `count and update and delete never scan the collection`() = runTest {
+        val db = database()
+
+        db.read {
+            // They filter with the lookup's condition alone, without the join a read uses for its rank.
+            val condition = Notes.active("sqlite").condition
+            val plan = Notes.explain(Query(condition, emptyList(), limit = Int.MAX_VALUE, offset = 0))
+
+            assertFalse(plan.scansTable, "$plan")
+            assertTrue(plan.steps.any { it.startsWith("SCAN ") && "VIRTUAL TABLE" in it }, "$plan")
         }
     }
 

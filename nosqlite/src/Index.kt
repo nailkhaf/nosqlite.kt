@@ -126,7 +126,8 @@ public enum class Tokenizer(internal val sql: String) {
 
     /**
      * Any run of three characters or more inside a word, accents ignored: `vied` finds `Oviedo`. Fits search as you
-     * type and text without spaces; its index is several times larger, and one or two characters find nothing.
+     * type and text without spaces; its index is several times larger. A word of one or two characters finds nothing
+     * on its own and is ignored next to longer words.
      */
     Trigram("trigram remove_diacritics 1"),
 }

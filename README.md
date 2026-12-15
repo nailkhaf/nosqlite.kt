@@ -250,7 +250,8 @@ string in `"tags"` is a word, and a number or a boolean as its text. The tokeniz
   ignored, so `cafe` finds `Café`.
 - `Tokenizer.Porter`: as `Unicode61`, with English words reduced to their stem, so `running` finds `run`.
 - `Tokenizer.Trigram`: any part of a word three characters long or more, so `vied` finds `Oviedo`; its index is
-  several times larger, and one or two characters find nothing.
+  several times larger. A word of one or two characters finds nothing on its own and is ignored next to longer
+  words, so `zz kotlin` finds `Kotlin`.
 
 Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each
 document's rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,

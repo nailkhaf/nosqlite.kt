@@ -21,11 +21,27 @@ public sealed class Where {
     internal class Match(val index: Index.Fts, val text: String) : Where() {
         /** [text] as an FTS5 query: each word quoted, so none is an operator, and all of them must match. */
         val query: SqlValue.Text = SqlValue.Text(
-            text.split(Whitespace).filter(String::isNotEmpty)
-                .joinToString(" ") { "\"${it.replace("\"", "\"\"")}\"" }
+            words(text).joinToString(" ") { "\"${it.replace("\"", "\"\"")}\"" }
                 // An empty phrase matches nothing, where an empty query would be a syntax error.
                 .ifEmpty { "\"\"" },
         )
+
+        /**
+         * The words of [text], split on whitespace. U+0000 and surrogates without a pair split words too: SQLite
+         * would read them together with the closing quote that follows, and the next word as an operator.
+         */
+        private fun words(text: String): List<String> {
+            val separated = CharArray(text.length) { i ->
+                val char = text[i]
+                val broken = when {
+                    char.isHighSurrogate() -> text.getOrNull(i + 1)?.isLowSurrogate() != true
+                    char.isLowSurrogate() -> text.getOrNull(i - 1)?.isHighSurrogate() != true
+                    else -> char == '\u0000'
+                }
+                if (broken || char.isWhitespace()) ' ' else char
+            }
+            return separated.concatToString().split(' ').filter(String::isNotEmpty)
+        }
     }
 
     override fun toString(): String = render(inline = true).sql
@@ -458,5 +474,3 @@ internal fun Where.render(inline: Boolean = false): Fragment {
         }
     }
 }
-
-private val Whitespace = Regex("\\s+")
