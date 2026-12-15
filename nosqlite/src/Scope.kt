@@ -13,7 +13,8 @@ public open class ReadScope internal constructor(
     internal val connection: Connection,
     internal val pool: ConnectionPool,
 ) {
-    // The collections this transaction read, so an observer knows which writes can change its result.
+    // The collections this transaction read, so an observer knows which writes can change its result. A savepoint
+    // hands its own to the enclosing write when it releases.
     internal val read: MutableSet<String> = mutableSetOf()
 }
 
@@ -77,6 +78,7 @@ internal suspend fun <R> ConnectionPool.write(
             .also {
                 active.changed += scope.changed
                 active.created += scope.created
+                active.read += scope.read
             }
     }
     return withWriter { connection ->

@@ -220,6 +220,18 @@ internal class ObserveTest {
     }
 
     @Test
+    fun `a savepoint hands the collections it read to the enclosing write`() = runTest {
+        val db = database()
+
+        val read = db.write {
+            db.write { Notes.count() }
+            collectionsRead()
+        }
+
+        assertEquals(setOf("notes"), read)
+    }
+
+    @Test
     fun `a committed write bumps each collection it changed once`() = runTest {
         val db = database()
 
