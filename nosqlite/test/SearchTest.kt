@@ -285,9 +285,9 @@ internal class SearchTest {
             // They keep to the matches with rowid IN, without the join a read uses for its rank.
             val lookup = Notes.active("sqlite")
             for (statement in listOf(
-                Queries.count(Notes.name, lookup.condition, lookup.match),
-                Queries.update(Notes.name, "{}", merge = true, lookup.condition, lookup.match),
-                Queries.delete(Notes.name, lookup.condition, lookup.match),
+                Queries.count(Notes.name, lookup.filter()),
+                Queries.update(Notes.name, "{}", merge = true, lookup.filter()),
+                Queries.delete(Notes.name, lookup.filter()),
             )) {
                 val explain = Statement("EXPLAIN QUERY PLAN ${statement.sql}", statement.encode, rows { getText(3) })
                 val plan = QueryPlan(Notes.withConnection { explain.execute() }, tableName(Notes.name), emptyList())

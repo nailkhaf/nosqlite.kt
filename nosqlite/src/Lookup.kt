@@ -6,7 +6,8 @@ import kotlinx.serialization.serializer
 import kotlin.uuid.Uuid
 
 /**
- * Documents addressed in one collection: through an index and a condition, [Many], or by id, [Id].
+ * Documents addressed in one collection: through an index and a condition, [Many], through a full-text index and
+ * words, [Search], or by id, [Id].
  * ```
  * Users.byId(ada).get<User>()
  * Users.byAge { "age" eq 36 }.list<User> { orderBy { "name.last".asc } }
@@ -17,24 +18,46 @@ import kotlin.uuid.Uuid
 public sealed class Lookup(internal val collection: Collection) {
     internal abstract val condition: Where?
 
+    /** The `WHERE` clause of a count or a write of the documents found that also match [condition]. */
+    internal open fun filter(condition: Where? = null): Fragment = Queries.where(combine(this.condition, condition))
+
     /**
      * The documents of an index that a condition matches, made by calling the index: any number of documents, with
      * an empty block every indexed document. Reads without `orderBy` follow the index's keys.
      */
-    public class Many internal constructor(
+    public open class Many internal constructor(
         internal val index: Index,
         internal val where: Where?,
         internal val reversed: Boolean = false,
-        internal val match: Match? = null,
     ) : Lookup(index.collection) {
         // A partial index's own condition is part of every lookup, so only the documents it indexes match.
         override val condition: Where? = combine(index.where, where)
 
+        /** What a read of the documents found adds after its `FROM`. */
+        internal open val join: Fragment get() = Fragment.EMPTY
+
         override fun toString(): String {
-            val found = listOfNotNull(match?.words?.ftsQuery?.value, where)
-            val base = if (found.isEmpty()) "$index" else "$index: ${found.joinToString(" and ")}"
+            val base = if (where == null) "$index" else "$index: $where"
             return if (reversed) "$base reversed" else base
         }
+    }
+
+    /**
+     * The documents of a full-text index that hold every one of [words] and match a condition, made by calling the
+     * index. Reads without `orderBy` come best match first.
+     */
+    public class Search internal constructor(
+        private val fts: Index.Fts,
+        where: Where?,
+        internal val words: List<String>,
+    ) : Many(fts, where) {
+        // Reads join the matches with their rank, to order by it; counts and writes keep to them by rowid.
+        override val join: Fragment get() = Queries.hits(fts, words)
+
+        override fun filter(condition: Where?): Fragment =
+            Queries.where(combine(this.condition, condition), Queries.matches(fts, words))
+
+        override fun toString(): String = "$index: ${listOfNotNull(words.ftsQuery.value, where).joinToString(" and ")}"
     }
 
     /** The document whose id is [value]; there is at most one. Its `id` field stores [Uuid.toString]. */
@@ -74,7 +97,7 @@ internal fun Lookup.Many.withCondition(query: Query): Query {
     val condition = combine(this.condition, query.condition)
     return query.copy(
         condition = condition,
-        match = match,
+        join = join,
         orderBy = query.orderBy.ifEmpty {
             val fixed = condition?.fixedFields().orEmpty()
             val keys = index.keys.dropWhile { it.path.sql in fixed }
@@ -96,12 +119,12 @@ private fun Where.fixedFields(): Set<String> = when (this) {
 /** How many documents are found; with [condition], how many of them match it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.count(condition: Condition? = null): Long =
-    collection.count(combine(this.condition, condition?.let(::whereOrNull)), match)
+    collection.count(filter(condition?.let(::whereOrNull)))
 
 /** Whether any document is found; with [condition], whether any of them matches it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
-    collection.exists(combine(this.condition, condition?.let(::whereOrNull)), match)
+    collection.exists(filter(condition?.let(::whereOrNull)))
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -123,17 +146,11 @@ public suspend inline fun <reified T> Lookup.Many.update(value: T, merge: Boolea
 /** As the reified overload, with an explicit [serializer]. */
 context(_: WriteScope)
 public suspend fun <T> Lookup.Many.update(serializer: KSerializer<T>, value: T, merge: Boolean = true): Int =
-    collection.update(serializer, value, merge, condition, match)
+    collection.update(serializer, value, merge, filter())
 
 /** Deletes the documents found, every indexed document for an empty block; the result is how many were deleted. */
 context(_: WriteScope)
-public suspend fun Lookup.Many.delete(): Int = collection.delete(condition, match)
-
-/**
- * The documents [index] finds for every one of [words]: what a search adds to its lookup. Reads join them, to order by
- * their rank; counts and writes keep to them with `rowid IN`.
- */
-internal class Match(val index: Index.Fts, val words: List<String>)
+public suspend fun Lookup.Many.delete(): Int = collection.delete(filter())
 
 internal fun idCondition(value: Uuid): Where =
     Where.Compare(Path(ID), Comparison.Eq, SqlValue.Text(value.toString()))
@@ -149,7 +166,7 @@ public suspend fun <T> Lookup.Id.get(serializer: KSerializer<T>): T? =
 
 /** Whether a document with this id exists. */
 context(_: ReadScope)
-public suspend fun Lookup.Id.exists(): Boolean = collection.exists(condition)
+public suspend fun Lookup.Id.exists(): Boolean = collection.exists(filter())
 
 /**
  * Updates the document with [value], as `update` does: a merge patch with [merge], the whole document without it, and
@@ -162,8 +179,8 @@ public suspend inline fun <reified T> Lookup.Id.update(value: T, merge: Boolean 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: WriteScope)
 public suspend fun <T> Lookup.Id.update(serializer: KSerializer<T>, value: T, merge: Boolean = true): Boolean =
-    collection.update(serializer, value, merge, condition) > 0
+    collection.update(serializer, value, merge, filter()) > 0
 
 /** Deletes the document; the result is whether there was one. */
 context(_: WriteScope)
-public suspend fun Lookup.Id.delete(): Boolean = collection.delete(condition) > 0
+public suspend fun Lookup.Id.delete(): Boolean = collection.delete(filter()) > 0

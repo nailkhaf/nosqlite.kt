@@ -141,20 +141,32 @@ internal object Queries {
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
         return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") +
-            hits(collection, query.match) + where(query.condition) + page
+            query.join + where(query.condition) + page
+    }
+
+    /** [condition] as a `WHERE` clause, after [filters]; nothing without any. */
+    fun where(condition: Where?, vararg filters: Fragment): Fragment {
+        val all = filters.toList() + listOfNotNull(condition?.render())
+        return if (all.isEmpty()) Fragment.EMPTY else all.joinToFragment(" AND ", prefix = " WHERE ")
     }
 
     /**
-     * The documents [match] finds, joined with their [Rank], so a read can order by it: SQLite walks the matches and
-     * seeks each document by rowid. Nothing without a match.
+     * The documents of [index] that hold every one of [words], joined with their [Rank], so a read can order by it:
+     * SQLite walks the matches and seeks each document by rowid.
      */
-    private fun hits(collection: String, match: Match?): Fragment {
-        if (match == null) return Fragment.EMPTY
-        val fts = identifier(match.index.name)
+    fun hits(index: Index.Fts, words: List<String>): Fragment {
+        val fts = identifier(index.name)
+        val table = table(index.collection.name)
         return Fragment(
-            " JOIN (SELECT rowid AS hit, rank FROM $fts WHERE $fts MATCH ?) ON ${table(collection)}.rowid = hit",
-            listOf(match.words.ftsQuery),
+            " JOIN (SELECT rowid AS hit, rank FROM $fts WHERE $fts MATCH ?) ON $table.rowid = hit",
+            listOf(words.ftsQuery),
         )
+    }
+
+    /** The documents of [index] that hold every one of [words], by rowid: how a count or a write keeps to them. */
+    fun matches(index: Index.Fts, words: List<String>): Fragment {
+        val fts = identifier(index.name)
+        return Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ?)", listOf(words.ftsQuery))
     }
 
     /**
@@ -187,33 +199,27 @@ internal object Queries {
         return "json_object(${members.joinToString(", ")})"
     }
 
-    fun count(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Long> =
-        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition, match) + ";").statement {
+    fun count(collection: String, where: Fragment): Statement<Unit, Long> =
+        (Fragment("SELECT count(*) FROM ${table(collection)}") + where + ";").statement {
             check(step()) { "count(*) returned no row" }
             getLong(0)
         }
 
-    fun exists(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Boolean> =
-        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition, match) + ");").statement {
+    fun exists(collection: String, where: Fragment): Statement<Unit, Boolean> =
+        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where + ");").statement {
             check(step()) { "EXISTS returned no row" }
             getLong(0) != 0L
         }
 
     /** Applies the JSON as a merge patch to every match when [merge], or stores it as each whole document. */
-    fun update(
-        collection: String,
-        json: String,
-        merge: Boolean,
-        condition: Where?,
-        match: Match? = null,
-    ): Statement<Unit, Int> {
+    fun update(collection: String, json: String, merge: Boolean, where: Fragment): Statement<Unit, Int> {
         val value = if (merge) "jsonb_patch(data, ?)" else "jsonb(?)"
         return (Fragment("UPDATE ${table(collection)} SET data = $value", listOf(SqlValue.Text(json))) +
-            where(condition, match) + RETURNING).statement(countRows)
+            where + RETURNING).statement(countRows)
     }
 
-    fun delete(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Int> =
-        (Fragment("DELETE FROM ${table(collection)}") + where(condition, match) + RETURNING).statement(countRows)
+    fun delete(collection: String, where: Fragment): Statement<Unit, Int> =
+        (Fragment("DELETE FROM ${table(collection)}") + where + RETURNING).statement(countRows)
 
     /**
      * Inserts the input JSON, or changes the document with the same id: applies it as a merge patch when [merge], and
@@ -348,18 +354,6 @@ internal object Queries {
 
 // Identifiers can't be bound, so they are quoted into the SQL text with their own quotes doubled.
 internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
-
-/** [condition] and the rows [match] finds, as a `WHERE` clause; nothing without either. */
-private fun where(condition: Where?, match: Match? = null): Fragment {
-    val filters = listOfNotNull(match?.let(::matches), condition?.render())
-    return if (filters.isEmpty()) Fragment.EMPTY else filters.joinToFragment(" AND ", prefix = " WHERE ")
-}
-
-/** The rows [match] finds, by rowid: how a count or a write keeps to a search's matches. */
-private fun matches(match: Match): Fragment {
-    val fts = identifier(match.index.name)
-    return Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ?)", listOf(match.words.ftsQuery))
-}
 
 /** These words as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
 internal val List<String>.ftsQuery: SqlValue.Text

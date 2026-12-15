@@ -340,7 +340,7 @@ internal class QueryTest {
             assertFalse(Users.exists { "age" gt 50 })
         }
 
-        val exists = Queries.exists(Users.name, where { "age" eq 36 })
+        val exists = Queries.exists(Users.name, Queries.where(where { "age" eq 36 }))
         assertTrue(exists.sql.startsWith("SELECT EXISTS(SELECT 1 FROM"), exists.sql)
         val plan = db.explain(exists)
         assertTrue(Users.byAge.name in plan, plan)

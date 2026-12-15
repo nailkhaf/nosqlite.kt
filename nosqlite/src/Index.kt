@@ -71,7 +71,7 @@ public sealed class Index(
     }
 
     /**
-     * A full-text index over [fields], declared with `fts(...)`; calling it with words returns a [Lookup.Many]. It
+     * A full-text index over [fields], declared with `fts(...)`; calling it with words returns a [Lookup.Search]. It
      * is an FTS5 table that holds only the index, keyed by each document's rowid, with no copy of the text. Triggers
      * stored in the file keep it in sync with every write, and it is named like a declared index, so a changed one is
      * dropped and built again when the database opens.
@@ -96,7 +96,7 @@ public sealed class Index(
 
         /**
          * The documents whose indexed fields hold every one of [words], in any field and any order, that also match
-         * [where], as a [Lookup.Many]; reads without `orderBy` come best match first. Each entry is quoted, so any
+         * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. Each entry is quoted, so any
          * text is safe to pass, and one with several words is a phrase: `search("new york", "pizza")` finds the two
          * words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole words for
          * [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. No words match nothing. Where the words come from
@@ -107,8 +107,8 @@ public sealed class Index(
          * fun active(vararg words: String) = search(*words) { "archived" eq false }
          * ```
          */
-        public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Many =
-            Lookup.Many(this, whereOrNull(where), match = Match(this, words.asList()))
+        public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Search =
+            Lookup.Search(this, whereOrNull(where), words.asList())
     }
 }
 

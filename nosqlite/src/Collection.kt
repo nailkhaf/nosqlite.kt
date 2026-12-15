@@ -136,19 +136,21 @@ internal suspend fun <T> Collection.list(serializer: KSerializer<T>, query: Quer
 
 /** How many documents match [condition], or all of them without one. */
 context(_: ReadScope)
-public suspend fun Collection.count(condition: Condition? = null): Long = count(condition?.let(::whereOrNull))
+public suspend fun Collection.count(condition: Condition? = null): Long =
+    count(Queries.where(condition?.let(::whereOrNull)))
 
 context(_: ReadScope)
-internal suspend fun Collection.count(condition: Where?, match: Match? = null): Long =
-    withConnection { Queries.count(name, condition, match).execute() }
+internal suspend fun Collection.count(where: Fragment): Long =
+    withConnection { Queries.count(name, where).execute() }
 
 /** Whether any document matches [condition], or whether the collection has any without one. */
 context(_: ReadScope)
-public suspend fun Collection.exists(condition: Condition? = null): Boolean = exists(condition?.let(::whereOrNull))
+public suspend fun Collection.exists(condition: Condition? = null): Boolean =
+    exists(Queries.where(condition?.let(::whereOrNull)))
 
 context(_: ReadScope)
-internal suspend fun Collection.exists(condition: Where?, match: Match? = null): Boolean =
-    withConnection { Queries.exists(name, condition, match).execute() }
+internal suspend fun Collection.exists(where: Fragment): Boolean =
+    withConnection { Queries.exists(name, where).execute() }
 
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields
@@ -170,18 +172,20 @@ public suspend fun <T> Collection.update(
     value: T,
     merge: Boolean = true,
     condition: Condition,
-): Int = update(serializer, value, merge, where(condition, "to update every document, use byId().update(value)"))
+): Int {
+    val where = where(condition, "to update every document, use byId().update(value)")
+    return update(serializer, value, merge, Queries.where(where))
+}
 
 context(_: WriteScope)
 internal suspend fun <T> Collection.update(
     serializer: KSerializer<T>,
     value: T,
     merge: Boolean,
-    condition: Where?,
-    match: Match? = null,
+    where: Fragment,
 ): Int {
     val json = encode(serializer, value)
-    val updated = withWriteConnection { Queries.update(name, json, merge, condition, match).execute() }
+    val updated = withWriteConnection { Queries.update(name, json, merge, where).execute() }
     if (updated > 0) changed()
     return updated
 }
@@ -222,11 +226,11 @@ public suspend fun upsert(collection: String, document: JsonObject, merge: Boole
  */
 context(_: WriteScope)
 public suspend fun Collection.delete(condition: Condition): Int =
-    delete(where(condition, "to delete every document, use byId().delete()"))
+    delete(Queries.where(where(condition, "to delete every document, use byId().delete()")))
 
 context(_: WriteScope)
-internal suspend fun Collection.delete(condition: Where?, match: Match? = null): Int {
-    val deleted = withWriteConnection { Queries.delete(name, condition, match).execute() }
+internal suspend fun Collection.delete(where: Fragment): Int {
+    val deleted = withWriteConnection { Queries.delete(name, where).execute() }
     if (deleted > 0) changed()
     return deleted
 }
@@ -240,7 +244,7 @@ public suspend fun delete(collection: String, id: Uuid): Boolean {
     requireCollectionName(collection)
     // The table may exist without the schema knowing it, created by name before the database reopened.
     val deleted = try {
-        withWriteConnection(collection) { Queries.delete(collection, idCondition(id)).execute() }
+        withWriteConnection(collection) { Queries.delete(collection, Queries.where(idCondition(id))).execute() }
     } catch (_: NoSqliteException.CollectionNotDeclared) {
         return false
     }
