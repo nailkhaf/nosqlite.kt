@@ -59,7 +59,7 @@ public fun <R> NoSqlite.observe(block: suspend context(ReadScope) () -> R): Flow
     while (true) {
         // Taken before the read starts, so a write that commits during the read is never missed.
         val before = versions.value
-        val (result, read) = read { block() to collectionsRead() }
+        val [result, read] = read { block() to collectionsRead() }
         emit(result)
         versions.first { now -> read.any { now[it] != before[it] } }
     }
