@@ -216,30 +216,30 @@ block to the index when the code compiles, so [check each function's plan](#chec
 ### Full-text indexes
 
 `fts("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
-calling it with a list of words searches it:
+calling it with words searches it:
 
 ```kotlin
 object Notes : Collection("notes") {
     val search = fts("title", "body")                          // whole words, case and accents ignored
     val titles = fts("title", tokenizer = Tokenizer.Trigram)   // any part of a word, three characters or more
 
-    fun active(words: List<String>) = search(words) { "archived" eq false }
+    fun active(vararg words: String) = search(*words) { "archived" eq false }
 }
 
 db.read {
-    Notes.search(listOf("sqlite", "json")).list<Note>()        // both words, best match first
-    Notes.search(listOf("new york", "pizza")).list<Note>()     // a phrase and a word
-    Notes.active(text.split(" ")).list<Note> { limit(20) }
-    Notes.search(listOf("invoice")).list<Note> { orderBy { time("updatedAt").desc } }
-    Notes.titles(listOf("vied")).count()                       // finds "Oviedo"
+    Notes.search("sqlite", "json").list<Note>()                // both words, best match first
+    Notes.search("new york", "pizza").list<Note>()             // a phrase and a word
+    Notes.active(*text.split(" ").toTypedArray()).list<Note> { limit(20) }
+    Notes.search("invoice").list<Note> { orderBy { time("updatedAt").desc } }
+    Notes.titles("vied").count()                               // finds "Oviedo"
 }
 ```
 
 A search finds the documents whose indexed fields hold every one of its words, in any field and any order, that also
 match its optional condition block. The library splits nothing: the caller decides what the words are, for example
-`text.split(" ")`. Each entry is quoted, so any text a user typed is safe to pass and operators such as `AND` or `*`
-are plain words; an entry of several words is a phrase, found only with those words side by side and in that order.
-An empty list finds nothing.
+`*text.split(" ").toTypedArray()`. Each entry is quoted, so any text a user typed is safe to pass and operators such as
+`AND` or `*` are plain words; an entry of several words is a phrase, found only with those words side by side and in
+that order. No words find nothing.
 
 A search is a lookup: `list`, `firstOrNull`, `count`, `exists`, `stream`, `observe`, `update`, `delete` and
 `explain` work as for an index, and its query block adds `where`, `select`, `limit` and `offset`. Without `orderBy`
@@ -255,7 +255,7 @@ string in `"tags"` is a word, and a number or a boolean as its text. The tokeniz
 - `Tokenizer.Porter`: as `Unicode61`, with English words reduced to their stem, so `running` finds `run`.
 - `Tokenizer.Trigram`: any part of a word three characters long or more, so `vied` finds `Oviedo`; its index is
   several times larger. A word of one or two characters finds nothing on its own and is ignored next to longer
-  words, so `listOf("zz", "kotlin")` finds `Kotlin`.
+  words, so `titles("zz", "kotlin")` finds `Kotlin`.
 
 Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each
 document's rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,

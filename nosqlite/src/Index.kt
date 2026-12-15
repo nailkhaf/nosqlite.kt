@@ -97,18 +97,18 @@ public sealed class Index(
         /**
          * The documents whose indexed fields hold every one of [words], in any field and any order, that also match
          * [where], as a [Lookup.Many]; reads without `orderBy` come best match first. Each entry is quoted, so any
-         * text is safe to pass, and one with several words is a phrase: `listOf("new york", "pizza")` finds the two
+         * text is safe to pass, and one with several words is a phrase: `search("new york", "pizza")` finds the two
          * words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole words for
          * [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. No words match nothing. Where the words come from
-         * is the caller's choice, such as `text.split(" ")`. Declare a function next to the index for each way it
-         * is meant to be used:
+         * is the caller's choice, such as `*text.split(" ").toTypedArray()`. Declare a function next to the index for
+         * each way it is meant to be used:
          * ```
          * val search = fts("title", "body")
-         * fun active(words: List<String>) = search(words) { "archived" eq false }
+         * fun active(vararg words: String) = search(*words) { "archived" eq false }
          * ```
          */
-        public operator fun invoke(words: List<String>, where: Condition = {}): Lookup.Many =
-            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, words))
+        public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Many =
+            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, words.asList()))
     }
 }
 
