@@ -147,8 +147,8 @@ internal suspend fun createSchema(tables: Schema) {
 context(_: Connection)
 internal suspend fun createSchema(
     collection: Collection,
-    indexes: Map<String, List<String>>,
-    ftsIndexes: Map<String, List<String>>,
+    indexes: Map<String, Set<String>>,
+    ftsIndexes: Map<String, Set<String>>,
 ) {
     for (command in Queries.createTable(collection.name)) command.execute()
     val table = tableName(collection.name)

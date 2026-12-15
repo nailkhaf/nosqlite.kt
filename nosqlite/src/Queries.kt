@@ -38,7 +38,7 @@ internal object Queries {
     )
 
     /** Every managed index name, by table. Indexes nosqlite does not name are left out. */
-    val managedIndexes: Statement<Unit, Map<String, List<String>>> = Statement(
+    val managedIndexes: Statement<Unit, Map<String, Set<String>>> = Statement(
         sql = """
             SELECT tbl_name, name
             FROM sqlite_schema
@@ -65,7 +65,7 @@ internal object Queries {
      * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
      * plain tables, so they are left out.
      */
-    val managedFts: Statement<Unit, Map<String, List<String>>> = Statement(
+    val managedFts: Statement<Unit, Map<String, Set<String>>> = Statement(
         sql = """
             SELECT inserts.tbl_name, fts.name
             FROM sqlite_schema AS fts
@@ -333,9 +333,9 @@ private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
 
 /** Rows of a table name and an object name, grouped by table. */
-private val byTable: SQLiteStatement.() -> Map<String, List<String>> = {
-    val grouped = mutableMapOf<String, MutableList<String>>()
-    while (step()) grouped.getOrPut(getText(0)) { mutableListOf() } += getText(1)
+private val byTable: SQLiteStatement.() -> Map<String, Set<String>> = {
+    val grouped = mutableMapOf<String, MutableSet<String>>()
+    while (step()) grouped.getOrPut(getText(0)) { mutableSetOf() } += getText(1)
     grouped
 }
 
