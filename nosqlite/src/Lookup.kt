@@ -25,12 +25,17 @@ public sealed class Lookup(internal val collection: Collection) {
         internal val index: Index,
         internal val where: Where?,
         internal val reversed: Boolean = false,
+        internal val match: Where.Match? = null,
     ) : Lookup(index.collection) {
         // A partial index's own condition is part of every lookup, so only the documents it indexes match.
-        override val condition: Where? = combine(index.where, where)
+        internal val filter: Where? = combine(index.where, where)
+
+        // A search's matches filter writes and counts; reads join them instead, to order by rank.
+        override val condition: Where? = combine(match, filter)
 
         override fun toString(): String {
-            val base = if (where == null) "$index" else "$index: $where"
+            val found = listOfNotNull(match?.let { "\"${it.text}\"" }, where)
+            val base = if (found.isEmpty()) "$index" else "$index: ${found.joinToString(" and ")}"
             return if (reversed) "$base reversed" else base
         }
     }
@@ -65,13 +70,14 @@ public suspend fun <T> Lookup.Many.firstOrNull(serializer: KSerializer<T>, query
 
 /**
  * [query] restricted to the documents found, defaulting `orderBy` to the index's keys (or their reverse) when none is
- * set. The leading keys a condition fixes with `eq` are left out: SQLite walks the index in order for the remaining
- * keys, but sorts in a temp B-tree when a fixed key is named in `ORDER BY`.
+ * set, which for a search is its rank. The leading keys a condition fixes with `eq` are left out: SQLite walks the
+ * index in order for the remaining keys, but sorts in a temp B-tree when a fixed key is named in `ORDER BY`.
  */
 internal fun Lookup.Many.withCondition(query: Query): Query {
-    val condition = combine(condition, query.condition)
+    val condition = combine(filter, query.condition)
     return query.copy(
         condition = condition,
+        match = match,
         orderBy = query.orderBy.ifEmpty {
             val fixed = condition?.fixedFields().orEmpty()
             val keys = index.keys.dropWhile { it.path.field in fixed }

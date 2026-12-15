@@ -30,6 +30,7 @@ internal class Field(
     val name: String,
     val alternatives: List<String> = emptyList(),
     val fields: List<Field> = emptyList(),
+    val match: Where.Match? = null,
 )
 
 internal data class Query(
@@ -38,6 +39,7 @@ internal data class Query(
     val limit: Int,
     val offset: Int,
     val fields: List<Field> = emptyList(),
+    val match: Where.Match? = null,
 )
 
 /**

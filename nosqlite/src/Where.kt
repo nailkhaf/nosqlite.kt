@@ -17,6 +17,17 @@ public sealed class Where {
     internal class Or(val left: Where, val right: Where) : Where()
     internal class Not(val condition: Where) : Where()
 
+    /** The documents [index] finds for the words of [text]; never written in [WhereScope], only by a search. */
+    internal class Match(val index: Index.Fts, val text: String) : Where() {
+        /** [text] as an FTS5 query: each word quoted, so none is an operator, and all of them must match. */
+        val query: SqlValue.Text = SqlValue.Text(
+            text.split(Whitespace).filter(String::isNotEmpty)
+                .joinToString(" ") { "\"${it.replace("\"", "\"\"")}\"" }
+                // An empty phrase matches nothing, where an empty query would be a syntax error.
+                .ifEmpty { "\"\"" },
+        )
+    }
+
     override fun toString(): String = render(inline = true).sql
 }
 
@@ -440,5 +451,12 @@ internal fun Where.render(inline: Boolean = false): Fragment {
         is Where.Or -> Fragment("(") + left.render(inline) + " OR " + right.render(inline) + ")"
 
         is Where.Not -> Fragment("NOT (") + condition.render(inline) + ")"
+
+        is Where.Match -> {
+            val fts = identifier(index.name)
+            Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ") + value(query) + ")"
+        }
     }
 }
+
+private val Whitespace = Regex("\\s+")

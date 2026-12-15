@@ -15,7 +15,8 @@ is addressed by its `id`.
 - JVM, Android and iOS (arm64, simulator arm64)
 - One writer and several `query_only` readers in WAL mode; read and write transactions with nested savepoints
 - Composite and partial indexes on JSON fields, synced when the database opens, plus an index on every document's id
-- Full-text indexes (SQLite FTS5) on chosen fields, synced when the database opens and kept current by triggers
+- Full-text search (SQLite FTS5) on chosen fields, best match first, through indexes synced when the database opens
+  and kept current by triggers
 - Queries with filters, array conditions, field selection, ordering, `limit` and `offset`; lookups by index and by id;
   query plans with `explain`
 - Reading one row at a time from an open cursor (`stream`)
@@ -214,14 +215,33 @@ block to the index when the code compiles, so [check each function's plan](#chec
 
 ### Full-text indexes
 
-`fts("title", "body")` declares a full-text index on those fields, next to the collection's other indexes:
+`fts("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
+calling it with words searches it:
 
 ```kotlin
 object Notes : Collection("notes") {
     val search = fts("title", "body")                          // whole words, case and accents ignored
     val titles = fts("title", tokenizer = Tokenizer.Trigram)   // any part of a word, three characters or more
+
+    fun active(text: String) = search(text) { "archived" eq false }
+}
+
+db.read {
+    Notes.search("sqlite json").list<Note>()                   // both words, best match first
+    Notes.active(text).list<Note> { limit(20) }
+    Notes.search("invoice").list<Note> { orderBy { time("updatedAt").desc } }
+    Notes.titles("vied").count()                               // finds "Oviedo"
 }
 ```
+
+A search finds the documents whose indexed fields hold every word of the text, in any field and any order, that
+also match its optional condition block. Words are split at whitespace and quoted, so any text a user typed is safe
+to pass, operators such as `AND` or `*` are plain words, and text with no words finds nothing. A search is a lookup:
+`list`, `firstOrNull`, `count`, `exists`, `stream`, `observe`, `update`, `delete` and `explain` work as for an index,
+and its query block adds `where`, `select`, `limit` and `offset`. Without `orderBy` documents come best match first,
+by FTS5's `bm25` rank with every field weighted the same; an `orderBy` replaces that order, and SQLite then sorts the
+matches. A search never reads the whole collection: SQLite finds the matches in the full-text index and reads each of
+them by rowid, and its condition is checked on those.
 
 Only the named fields are indexed. A field that holds an array or an object is indexed as its JSON text, so each
 string in `"tags"` is a word, and a number or a boolean as its text. The tokenizer decides what a word is:

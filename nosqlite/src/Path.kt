@@ -27,6 +27,11 @@ public class TimePath internal constructor(field: String) : Path(field) {
         get() = timeOf(super.sql)
 }
 
+/** How well a document matches a search, FTS5's `rank`: lower is better. Only a search's reads have it. */
+internal object Rank : Path("rank") {
+    override val sql: String = "rank"
+}
+
 /** The SQLite JSON path: `$.a.b`. */
 internal val Path.jsonPath: String
     get() = "$.$field"

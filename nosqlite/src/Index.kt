@@ -71,15 +71,16 @@ public sealed class Index(
     }
 
     /**
-     * A full-text index over [fields], declared with `fts(...)`: an FTS5 table that holds only the index, keyed by
-     * each document's rowid, with no copy of the text. Triggers stored in the file keep it in sync with every write,
-     * and it is named like a declared index, so a changed one is dropped and built again when the database opens.
+     * A full-text index over [fields], declared with `fts(...)`; calling it with words returns a [Lookup.Many]. It
+     * is an FTS5 table that holds only the index, keyed by each document's rowid, with no copy of the text. Triggers
+     * stored in the file keep it in sync with every write, and it is named like a declared index, so a changed one is
+     * dropped and built again when the database opens.
      */
     public class Fts internal constructor(
         collection: Collection,
         internal val fields: List<Path>,
         internal val tokenizer: Tokenizer,
-    ) : Index(collection, keys = emptyList(), where = null) {
+    ) : Index(collection, keys = listOf(Order(Rank, descending = false)), where = null) {
         /** The FTS5 table's columns, `c0`, `c1`, …, one per field in order: field names can be FTS5 keywords. */
         internal val columns: List<String> = fields.indices.map { "c$it" }
 
@@ -92,6 +93,20 @@ public sealed class Index(
             indexName(collection.name, fnv1a64(fields.joinToString(", ") { it.sql } + " " + definition))
 
         override fun toString(): String = "fts ${collection.name}(${fields.joinToString(", ")}) ${tokenizer.name}"
+
+        /**
+         * The documents whose indexed fields hold every word of [text], in any order, that also match [where], as a
+         * [Lookup.Many]; reads without `orderBy` come best match first. Words are split at whitespace and quoted, so
+         * any text is safe to pass: `"sqlite json"` finds a document with both words. Each word matches as the
+         * [tokenizer] reads it, whole for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. Text without
+         * words matches nothing. Declare a function next to the index for each way it is meant to be used:
+         * ```
+         * val search = fts("title", "body")
+         * fun active(text: String) = search(text) { "archived" eq false }
+         * ```
+         */
+        public operator fun invoke(text: String, where: Condition = {}): Lookup.Many =
+            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, text))
     }
 }
 

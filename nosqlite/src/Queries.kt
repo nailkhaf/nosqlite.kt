@@ -140,7 +140,21 @@ internal object Queries {
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
-        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page
+        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") +
+            hits(collection, query.match) + where(query.condition) + page
+    }
+
+    /**
+     * The documents [match] finds, joined with their [Rank], so a read can order by it: SQLite walks the matches and
+     * seeks each document by rowid. Nothing without a match.
+     */
+    private fun hits(collection: String, match: Where.Match?): Fragment {
+        if (match == null) return Fragment.EMPTY
+        val fts = identifier(match.index.name)
+        return Fragment(
+            " JOIN (SELECT rowid AS hit, rank FROM $fts WHERE $fts MATCH ?) ON ${table(collection)}.rowid = hit",
+            listOf(match.query),
+        )
     }
 
     /**
