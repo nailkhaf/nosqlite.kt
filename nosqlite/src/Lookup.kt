@@ -25,13 +25,10 @@ public sealed class Lookup(internal val collection: Collection) {
         internal val index: Index,
         internal val where: Where?,
         internal val reversed: Boolean = false,
-        internal val match: Where.Match? = null,
+        internal val match: Match? = null,
     ) : Lookup(index.collection) {
         // A partial index's own condition is part of every lookup, so only the documents it indexes match.
-        internal val filter: Where? = combine(index.where, where)
-
-        // A search's matches filter writes and counts; reads join them instead, to order by rank.
-        override val condition: Where? = combine(match, filter)
+        override val condition: Where? = combine(index.where, where)
 
         override fun toString(): String {
             val found = listOfNotNull(match?.words?.ftsQuery?.value, where)
@@ -74,7 +71,7 @@ public suspend fun <T> Lookup.Many.firstOrNull(serializer: KSerializer<T>, query
  * index in order for the remaining keys, but sorts in a temp B-tree when a fixed key is named in `ORDER BY`.
  */
 internal fun Lookup.Many.withCondition(query: Query): Query {
-    val condition = combine(filter, query.condition)
+    val condition = combine(this.condition, query.condition)
     return query.copy(
         condition = condition,
         match = match,
@@ -99,12 +96,12 @@ private fun Where.fixedFields(): Set<String> = when (this) {
 /** How many documents are found; with [condition], how many of them match it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.count(condition: Condition? = null): Long =
-    collection.count(combine(this.condition, condition?.let(::whereOrNull)))
+    collection.count(combine(this.condition, condition?.let(::whereOrNull)), match)
 
 /** Whether any document is found; with [condition], whether any of them matches it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
-    collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
+    collection.exists(combine(this.condition, condition?.let(::whereOrNull)), match)
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -126,11 +123,17 @@ public suspend inline fun <reified T> Lookup.Many.update(value: T, merge: Boolea
 /** As the reified overload, with an explicit [serializer]. */
 context(_: WriteScope)
 public suspend fun <T> Lookup.Many.update(serializer: KSerializer<T>, value: T, merge: Boolean = true): Int =
-    collection.update(serializer, value, merge, condition)
+    collection.update(serializer, value, merge, condition, match)
 
 /** Deletes the documents found, every indexed document for an empty block; the result is how many were deleted. */
 context(_: WriteScope)
-public suspend fun Lookup.Many.delete(): Int = collection.delete(condition)
+public suspend fun Lookup.Many.delete(): Int = collection.delete(condition, match)
+
+/**
+ * The documents [index] finds for every one of [words]: what a search adds to its lookup. Reads join them, to order by
+ * their rank; counts and writes keep to them with `rowid IN`.
+ */
+internal class Match(val index: Index.Fts, val words: List<String>)
 
 internal fun idCondition(value: Uuid): Where =
     Where.Compare(Path(ID), Comparison.Eq, SqlValue.Text(value.toString()))

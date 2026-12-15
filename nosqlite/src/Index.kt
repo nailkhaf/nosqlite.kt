@@ -108,7 +108,7 @@ public sealed class Index(
          * ```
          */
         public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Many =
-            Lookup.Many(this, whereOrNull(where), match = Where.Match(this, words.asList()))
+            Lookup.Many(this, whereOrNull(where), match = Match(this, words.asList()))
     }
 }
 

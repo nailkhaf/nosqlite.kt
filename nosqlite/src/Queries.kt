@@ -148,7 +148,7 @@ internal object Queries {
      * The documents [match] finds, joined with their [Rank], so a read can order by it: SQLite walks the matches and
      * seeks each document by rowid. Nothing without a match.
      */
-    private fun hits(collection: String, match: Where.Match?): Fragment {
+    private fun hits(collection: String, match: Match?): Fragment {
         if (match == null) return Fragment.EMPTY
         val fts = identifier(match.index.name)
         return Fragment(
@@ -187,27 +187,33 @@ internal object Queries {
         return "json_object(${members.joinToString(", ")})"
     }
 
-    fun count(collection: String, condition: Where?): Statement<Unit, Long> =
-        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition) + ";").statement {
+    fun count(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Long> =
+        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition, match) + ";").statement {
             check(step()) { "count(*) returned no row" }
             getLong(0)
         }
 
-    fun exists(collection: String, condition: Where?): Statement<Unit, Boolean> =
-        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition) + ");").statement {
+    fun exists(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Boolean> =
+        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition, match) + ");").statement {
             check(step()) { "EXISTS returned no row" }
             getLong(0) != 0L
         }
 
     /** Applies the JSON as a merge patch to every match when [merge], or stores it as each whole document. */
-    fun update(collection: String, json: String, merge: Boolean, condition: Where?): Statement<Unit, Int> {
+    fun update(
+        collection: String,
+        json: String,
+        merge: Boolean,
+        condition: Where?,
+        match: Match? = null,
+    ): Statement<Unit, Int> {
         val value = if (merge) "jsonb_patch(data, ?)" else "jsonb(?)"
         return (Fragment("UPDATE ${table(collection)} SET data = $value", listOf(SqlValue.Text(json))) +
-            where(condition) + RETURNING).statement(countRows)
+            where(condition, match) + RETURNING).statement(countRows)
     }
 
-    fun delete(collection: String, condition: Where?): Statement<Unit, Int> =
-        (Fragment("DELETE FROM ${table(collection)}") + where(condition) + RETURNING).statement(countRows)
+    fun delete(collection: String, condition: Where?, match: Match? = null): Statement<Unit, Int> =
+        (Fragment("DELETE FROM ${table(collection)}") + where(condition, match) + RETURNING).statement(countRows)
 
     /**
      * Inserts the input JSON, or changes the document with the same id: applies it as a merge patch when [merge], and
@@ -343,8 +349,30 @@ internal object Queries {
 // Identifiers can't be bound, so they are quoted into the SQL text with their own quotes doubled.
 internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
 
-private fun where(condition: Where?): Fragment =
-    condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
+/** [condition] and the rows [match] finds, as a `WHERE` clause; nothing without either. */
+private fun where(condition: Where?, match: Match? = null): Fragment {
+    val filters = listOfNotNull(match?.let(::matches), condition?.render())
+    return if (filters.isEmpty()) Fragment.EMPTY else filters.joinToFragment(" AND ", prefix = " WHERE ")
+}
+
+/** The rows [match] finds, by rowid: how a count or a write keeps to a search's matches. */
+private fun matches(match: Match): Fragment {
+    val fts = identifier(match.index.name)
+    return Fragment("rowid IN (SELECT rowid FROM $fts WHERE $fts MATCH ?)", listOf(match.words.ftsQuery))
+}
+
+/** These words as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
+internal val List<String>.ftsQuery: SqlValue.Text
+    // An empty phrase matches nothing, where an empty query would be a syntax error.
+    get() = SqlValue.Text(joinToString(" ", transform = ::phrase).ifEmpty { "\"\"" })
+
+/**
+ * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip replaces a surrogate
+ * without a pair (`?` on the JVM, U+FFFD on Native): SQLite would read either together with the closing quote, and
+ * what follows as syntax.
+ */
+private fun phrase(word: String): String =
+    "\"" + word.encodeToByteArray().decodeToString().replace('\u0000', ' ').replace("\"", "\"\"") + "\""
 
 /** Rows of a table name and an object name, grouped by table. */
 private val byTable: SQLiteStatement.() -> Map<String, Set<String>> = {

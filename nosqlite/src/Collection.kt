@@ -139,16 +139,16 @@ context(_: ReadScope)
 public suspend fun Collection.count(condition: Condition? = null): Long = count(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
-internal suspend fun Collection.count(condition: Where?): Long =
-    withConnection { Queries.count(name, condition).execute() }
+internal suspend fun Collection.count(condition: Where?, match: Match? = null): Long =
+    withConnection { Queries.count(name, condition, match).execute() }
 
 /** Whether any document matches [condition], or whether the collection has any without one. */
 context(_: ReadScope)
 public suspend fun Collection.exists(condition: Condition? = null): Boolean = exists(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
-internal suspend fun Collection.exists(condition: Where?): Boolean =
-    withConnection { Queries.exists(name, condition).execute() }
+internal suspend fun Collection.exists(condition: Where?, match: Match? = null): Boolean =
+    withConnection { Queries.exists(name, condition, match).execute() }
 
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields
@@ -178,9 +178,10 @@ internal suspend fun <T> Collection.update(
     value: T,
     merge: Boolean,
     condition: Where?,
+    match: Match? = null,
 ): Int {
     val json = encode(serializer, value)
-    val updated = withWriteConnection { Queries.update(name, json, merge, condition).execute() }
+    val updated = withWriteConnection { Queries.update(name, json, merge, condition, match).execute() }
     if (updated > 0) changed()
     return updated
 }
@@ -224,8 +225,8 @@ public suspend fun Collection.delete(condition: Condition): Int =
     delete(where(condition, "to delete every document, use byId().delete()"))
 
 context(_: WriteScope)
-internal suspend fun Collection.delete(condition: Where?): Int {
-    val deleted = withWriteConnection { Queries.delete(name, condition).execute() }
+internal suspend fun Collection.delete(condition: Where?, match: Match? = null): Int {
+    val deleted = withWriteConnection { Queries.delete(name, condition, match).execute() }
     if (deleted > 0) changed()
     return deleted
 }

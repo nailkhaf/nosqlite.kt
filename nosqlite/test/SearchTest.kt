@@ -282,12 +282,19 @@ internal class SearchTest {
         val db = database()
 
         db.read {
-            // They filter with the lookup's condition alone, without the join a read uses for its rank.
-            val condition = Notes.active("sqlite").condition
-            val plan = Notes.explain(Query(condition, emptyList(), limit = Int.MAX_VALUE, offset = 0))
+            // They keep to the matches with rowid IN, without the join a read uses for its rank.
+            val lookup = Notes.active("sqlite")
+            for (statement in listOf(
+                Queries.count(Notes.name, lookup.condition, lookup.match),
+                Queries.update(Notes.name, "{}", merge = true, lookup.condition, lookup.match),
+                Queries.delete(Notes.name, lookup.condition, lookup.match),
+            )) {
+                val explain = Statement("EXPLAIN QUERY PLAN ${statement.sql}", statement.encode, rows { getText(3) })
+                val plan = QueryPlan(Notes.withConnection { explain.execute() }, tableName(Notes.name), emptyList())
 
-            assertFalse(plan.scansTable, "$plan")
-            assertTrue(plan.steps.any { it.startsWith("SCAN ") && "VIRTUAL TABLE" in it }, "$plan")
+                assertFalse(plan.scansTable, "$plan")
+                assertTrue(plan.steps.any { it.startsWith("SCAN ") && "VIRTUAL TABLE" in it }, "$plan")
+            }
         }
     }
 
