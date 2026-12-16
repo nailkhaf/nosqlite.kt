@@ -126,7 +126,10 @@ internal class SearchIndexTest {
     fun `tokenizer options decide what a word is and whether accents count`() = runTest {
         val options = object : Collection("notes") {
             val byTitle = search("title", tokenizer = Tokenizer.Unicode61(tokenChars = "+'"))
-            val accented = search("body", tokenizer = Tokenizer.Porter(removeDiacritics = 0))
+            val accented = search(
+                "body",
+                tokenizer = Tokenizer.Porter(removeDiacritics = Tokenizer.RemoveDiacritics.None),
+            )
             val trigrams = search("body", tokenizer = Tokenizer.Trigram(removeDiacritics = false))
         }
         val db = NoSqlite { +options }

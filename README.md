@@ -258,9 +258,9 @@ string in `"tags"` is a word, and a number or a boolean as its text. The tokeniz
   words, so `titles("zz", "kotlin")` finds `Kotlin`.
 
 Each tokenizer takes FTS5's options. `Unicode61` and `Porter` take `tokenChars`, characters that count as part of a
-word, so `Tokenizer.Unicode61(tokenChars = "+#")` keeps `C++` and `C#` whole, and `removeDiacritics`: 2, the
-default, ignores accents, 1 does too except on letters with more than one, and 0 keeps them, so `cafe` no longer
-finds `Café`. `Trigram(removeDiacritics = false)` keeps accents as well.
+word, so `Tokenizer.Unicode61(tokenChars = "+#")` keeps `C++` and `C#` whole, and `removeDiacritics`:
+`RemoveDiacritics.All`, the default, ignores accents, `Single` does too except on letters with more than one, and
+`None` keeps them, so `cafe` no longer finds `Café`. `Trigram(removeDiacritics = false)` keeps accents as well.
 
 Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each document's
 rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,

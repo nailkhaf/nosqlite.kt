@@ -124,12 +124,11 @@ public sealed class Tokenizer {
 
     /**
      * Whole words, split at anything that isn't a letter or a digit, or one of [tokenChars]: with `"+#"`, `C++` and
-     * `C#` are words of their own. Fits any language that separates words with spaces. [removeDiacritics] is FTS5's
-     * mode: 2, the default, ignores accents, so `cafe` finds `Café`; 1 does too, except on letters with more than one
-     * accent; 0 keeps them, so `cafe` no longer finds `Café`.
+     * `C#` are words of their own. Fits any language that separates words with spaces. [removeDiacritics] decides
+     * whether accents count; by default they don't, so `cafe` finds `Café`.
      */
     public class Unicode61(
-        public val removeDiacritics: Int = 2,
+        public val removeDiacritics: RemoveDiacritics = RemoveDiacritics.All,
         public val tokenChars: String = "",
     ) : Tokenizer() {
         override val sql: String = unicode61(removeDiacritics, tokenChars)
@@ -137,7 +136,7 @@ public sealed class Tokenizer {
 
     /** [Unicode61] with the same options, with English words reduced to their stem, so `running` finds `run`. */
     public class Porter(
-        public val removeDiacritics: Int = 2,
+        public val removeDiacritics: RemoveDiacritics = RemoveDiacritics.All,
         public val tokenChars: String = "",
     ) : Tokenizer() {
         override val sql: String = "porter " + unicode61(removeDiacritics, tokenChars)
@@ -151,11 +150,23 @@ public sealed class Tokenizer {
     public class Trigram(public val removeDiacritics: Boolean = true) : Tokenizer() {
         override val sql: String = "trigram remove_diacritics ${if (removeDiacritics) 1 else 0}"
     }
+
+    /** Which accents [Unicode61] and [Porter] ignore, FTS5's `remove_diacritics` modes 0, 1 and 2. */
+    public enum class RemoveDiacritics(internal val mode: Int) {
+        /** Accents count: `cafe` doesn't find `Café`. */
+        None(0),
+
+        /** Accents are ignored on letters with one, and count on letters with more than one, such as `ǘ`. */
+        Single(1),
+
+        /** Every accent is ignored. */
+        All(2),
+    }
 }
 
 /** FTS5's unicode61 tokenizer with these options; `tokenchars` is quoted, its quotes doubled. */
-private fun unicode61(removeDiacritics: Int, tokenChars: String): String =
-    "unicode61 remove_diacritics $removeDiacritics" +
+private fun unicode61(removeDiacritics: Tokenizer.RemoveDiacritics, tokenChars: String): String =
+    "unicode61 remove_diacritics ${removeDiacritics.mode}" +
         if (tokenChars.isEmpty()) "" else " tokenchars '${tokenChars.replace("'", "''")}'"
 
 /** Prefix of every SQLite object nosqlite creates. */
