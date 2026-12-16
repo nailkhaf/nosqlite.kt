@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -164,8 +165,12 @@ internal class SearchTest {
         val inBody = Note(uuid("body"), "Asturias", "oviedo")
         db.write { Notes.insert(listOf(inTitle, inBody)) }
 
-        assertEquals(listOf("Asturias", "Oviedo"), db.titles(Notes.byText { "oviedo".word; weight("body", 3.0) }))
-        assertEquals(listOf("Oviedo", "Asturias"), db.titles(Notes.byText { "oviedo".word; weight("title", 3.0) }))
+        assertEquals(listOf("Asturias", "Oviedo"), db.titles(Notes.byText { "oviedo".word; weight("body", 3) }))
+        assertEquals(listOf("Oviedo", "Asturias"), db.titles(Notes.byText { "oviedo".word; weight("title", 3) }))
+        assertEquals(
+            listOf("Oviedo", "Asturias"),
+            db.titles(Notes.byText { "oviedo".word; weight("title", 10_000_000) }),
+        )
     }
 
     @Test
@@ -271,7 +276,7 @@ internal class SearchTest {
             val ranked = Notes.active("sqlite").explain()
             val ordered = Notes.byText("sqlite").explain { orderBy { "day".desc } }
             val counted = Notes.byText("sqlite").explain { where { "day" gt 1 } }
-            val weighted = Notes.byText { "sqlite".word; weight("title", 2.0) }.explain()
+            val weighted = Notes.byText { "sqlite".word; weight("title", 2) }.explain()
 
             for (plan in listOf(ranked, ordered, counted, weighted)) {
                 assertFalse(plan.scansTable, "$plan")
@@ -382,6 +387,17 @@ internal class SearchTest {
         assertEquals(listOf(DayFound(cafe, "")), db.read<List<DayFound>> { search.list<DayFound>() })
     }
 
+    @Serializable
+    data class QuoteFound(val document: Note, @SerialName("it's") val mark: String)
+
+    @Test
+    fun `a mark's field name is quoted`() = runTest {
+        val db = database()
+        val search = Notes.byText { "oviedo".word; highlight("it's", "[", "]") }
+
+        assertEquals(listOf(QuoteFound(cafe, "")), db.read<List<QuoteFound>> { search.list<QuoteFound>() })
+    }
+
     @Test
     fun `a search reads as its index and words`() {
         assertEquals(
@@ -393,8 +409,8 @@ internal class SearchTest {
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
         )
         assertEquals(
-            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2.0, marks body",
-            Notes.byText { "a".word; weight("title", 2.0); snippet("body", "[", "]") }.toString(),
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2, marks body",
+            Notes.byText { "a".word; weight("title", 2); snippet("body", "[", "]") }.toString(),
         )
     }
 }

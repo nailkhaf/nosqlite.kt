@@ -226,7 +226,7 @@ object Notes : Collection("notes") {
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")               // what Unicode61 splits words on
     fun active(text: String) = byText(where = { "archived" eq false }) {
         for (word in text.split(nonWord)) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
-        weight("title", 2.0)                                      // a match in the title counts twice
+        weight("title", 2)                                        // a match in the title counts twice
     }
 }
 
@@ -258,10 +258,11 @@ A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` 
 block adds `where`, `select`, `orderBy`, `limit` and `offset`; to change documents, use an index or `byId`. Documents
 always come best match first, by FTS5's `bm25` rank, and an `orderBy` orders those of equal rank, such as
 `orderBy { "id".desc }` for the newest first; SQLite then sorts the matches, where without one FTS5 hands them over in
-rank order. Every field weighs the same, unless the block of terms gives one a weight: with `weight("title", 2.0)` a
-match in `title` counts twice as much as one in a field without a weight. A search never reads the whole collection:
-SQLite finds the matches in the full-text index and reads each of them by rowid, and its condition is checked on
-those.
+rank order. Every field weighs the same, unless the block of terms gives one a weight: with `weight("title", 2)` a
+match in `title` counts twice as much as one in a field without a weight. Weights are whole numbers and only their
+ratio counts, so `3` for one field and `2` for another ranks the first 1.5 times as high. A search never reads the
+whole collection: SQLite finds the matches in the full-text index and reads each of them by rowid, and its condition
+is checked on those.
 
 The block of terms can also mark the words a search matched. `highlight("title", "<b>", "</b>")` returns the whole
 field with each matched word between the two marks, and `snippet("body", "<b>", "</b>")` about ten words of the field

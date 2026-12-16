@@ -125,7 +125,7 @@ public sealed class Index(
          * ```
          * fun active(words: List<String>) = byText(where = { "archived" eq false }) {
          *     for (word in words) anyOf { word.word; word.prefix }
-         *     weight("title", 2.0)
+         *     weight("title", 2)
          * }
          * ```
          */

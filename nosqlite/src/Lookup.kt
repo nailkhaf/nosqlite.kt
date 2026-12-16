@@ -45,7 +45,7 @@ public sealed class Lookup(internal val collection: Collection) {
         internal val index: Index.Search,
         internal val where: Where?,
         internal val terms: List<Term>,
-        internal val weights: Map<String, Double> = emptyMap(),
+        internal val weights: Map<String, Int> = emptyMap(),
         internal val marks: List<Mark> = emptyList(),
     ) : Lookup(index.collection) {
         override val condition: Where? = where

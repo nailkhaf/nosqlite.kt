@@ -28,7 +28,7 @@ internal sealed class Mark(val field: String) {
 internal class SearchQuery(
     val index: Index.Search,
     val terms: List<Term>,
-    val weights: Map<String, Double>,
+    val weights: Map<String, Int>,
     val marks: List<Mark>,
     val query: Query,
 )
@@ -39,7 +39,7 @@ internal class SearchQuery(
  * "what".word                                  // the whole word
  * "categ".prefix                               // any word starting with it: category, categories
  * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
- * weight("question", 2.0)                      // a match in question counts twice as much as one elsewhere
+ * weight("question", 2)                        // a match in question counts twice as much as one elsewhere
  * highlight("question", "<b>", "</b>")         // the question, matched words marked
  * snippet("answer", "<b>", "</b>")             // about ten words of the answer around its matches
  * ```
@@ -49,15 +49,16 @@ internal class SearchQuery(
  */
 @QueryDsl
 public class SearchScope internal constructor() : TermScope() {
-    internal val weights: Map<String, Double>
+    internal val weights: Map<String, Int>
         field = mutableMapOf()
 
     /**
      * How much a match in [field], one of the index's fields, counts toward a document's rank, against 1 for every
-     * field not given a weight: `weight("question", 2.0)` ranks a match in `question` above the same match elsewhere.
-     * A weight for a field the index doesn't have changes nothing.
+     * field not given a weight: `weight("question", 2)` ranks a match in `question` above the same match elsewhere.
+     * Only the weights' ratio counts: `3` for one field and `2` for another ranks a match in the first 1.5 times as
+     * high. A weight for a field the index doesn't have changes nothing.
      */
-    public fun weight(field: String, weight: Double) {
+    public fun weight(field: String, weight: Int) {
         weights[field] = weight
     }
 
