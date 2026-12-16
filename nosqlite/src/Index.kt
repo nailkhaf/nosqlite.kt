@@ -95,20 +95,33 @@ public sealed class Index(
         override fun toString(): String = "search ${collection.name}(${fields.joinToString(", ")}) $tokenizer"
 
         /**
-         * The documents whose indexed fields hold every one of [words], in any field and any order, that also match
-         * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. Each entry is quoted, so any
-         * text is safe to pass, and one with several words is a phrase: `byText("new york", "pizza")` finds the two
-         * words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole words for
-         * [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. No words match nothing. Where the words come from
-         * is the caller's choice, such as `*text.split(" ").toTypedArray()`. Declare a function next to the index for
-         * each way it is meant to be used:
+         * The documents whose indexed fields hold [word] and every one of [words], in any field and any order, that
+         * also match [where], as a [Lookup.Search]; reads without `orderBy` come best match first. Each entry is
+         * quoted, so any text is safe to pass, and one with several words is a phrase: `byText("new york", "pizza")`
+         * finds the two words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole
+         * words for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. For words that come from the user's text,
+         * or for prefixes and alternatives, write them in the block of the other overload. Declare a function next to
+         * the index for each way it is meant to be used:
          * ```
          * val byText = search("title", "body")
-         * fun active(vararg words: String) = byText(*words) { "archived" eq false }
+         * fun active(word: String) = byText(word) { "archived" eq false }
          * ```
          */
-        public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Search =
-            Lookup.Search(this, whereOrNull(where), words.asList())
+        public operator fun invoke(word: String, vararg words: String, where: Condition = {}): Lookup.Search =
+            Lookup.Search(this, whereOrNull(where), (listOf(word) + words).map(Term::Word))
+
+        /**
+         * The documents whose indexed fields hold every one of the [terms] written in its block, that also match
+         * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. A word may be the start of a
+         * longer one, and `anyOf` matches any of several forms, a document matching more of them ranking higher:
+         * ```
+         * fun active(text: String) = byText(where = { "archived" eq false }) {
+         *     for (word in text.split(" ")) anyOf { word.word; word.prefix }
+         * }
+         * ```
+         */
+        public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search =
+            Lookup.Search(this, whereOrNull(where), SearchScope().apply(terms).terms)
     }
 }
 

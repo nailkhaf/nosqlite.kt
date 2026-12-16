@@ -1,0 +1,51 @@
+package io.github.nailkhaf.nosqlite
+
+/** What a search looks for, built in [SearchScope]. */
+internal sealed class Term {
+    /** [text] as whole words; text of several words is a phrase. */
+    class Word(val text: String) : Term()
+
+    /** Words starting with [text]; with several words, a phrase whose last word is a start. */
+    class Prefix(val text: String) : Term()
+
+    /** Any one of [terms]. */
+    class AnyOf(val terms: List<Term>) : Term()
+}
+
+/**
+ * Builds what a search looks for, each term written as a statement, as in `orderBy`'s block:
+ * ```
+ * "what".word                                  // the whole word
+ * "categ".prefix                               // any word starting with it: category, categories
+ * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
+ * ```
+ * Every term written in the block must match, in any field and any order. Each one is quoted, so any text is safe to
+ * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf`; a block
+ * without terms, or an `anyOf` without any or with only such terms, matches nothing.
+ */
+@QueryDsl
+public class SearchScope internal constructor() {
+    internal val terms: List<Term>
+        field = mutableListOf()
+
+    /** This text as whole words, matched as the index's tokenizer reads it; text of several words is a phrase. */
+    public val String.word: Unit get() = add(Term.Word(this))
+
+    /**
+     * Words starting with this text, so `"categ".prefix` finds `category`; text of several words is a phrase whose last
+     * word is a start. Text with no letters or digits, such as `""`, matches nothing.
+     */
+    public val String.prefix: Unit get() = add(Term.Prefix(this))
+
+    /**
+     * Any one of the terms written in [block]: `anyOf { "request".word; "requests".word }`. Their scores add up, so a
+     * document matching several of them ranks above one matching only one.
+     */
+    public fun anyOf(block: SearchScope.() -> Unit) {
+        add(Term.AnyOf(SearchScope().apply(block).terms))
+    }
+
+    private fun add(term: Term) {
+        terms += term
+    }
+}
