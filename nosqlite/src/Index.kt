@@ -72,9 +72,10 @@ public sealed class Index(
 
     /**
      * A full-text index over [fields], declared with `search(...)`; calling it with words returns a [Lookup.Search]. It
-     * is an FTS5 table that holds only the index, keyed by each document's rowid, with no copy of the text. Triggers
-     * stored in the file keep it in sync with every write, and it is named like a declared index, so a changed one is
-     * dropped and built again when the database opens.
+     * is an FTS5 table that holds only the index, keyed by each document's rowid, and reads the text from a view of the
+     * fields when a search marks it, so the text is not stored twice. Triggers stored in the file keep it in sync with
+     * every write, and it is named like a declared index, so a changed one is dropped and built again when the
+     * database opens.
      */
     public class Search internal constructor(
         collection: Collection,
@@ -84,13 +85,19 @@ public sealed class Index(
         /** The FTS5 table's columns, `c0`, `c1`, …, one per field in order: field names can be FTS5 keywords. */
         internal val columns: List<String> = fields.indices.map { "c$it" }
 
-        /** What the index is made of, as SQL: the part of `CREATE VIRTUAL TABLE` after `USING`. */
-        internal val definition: String =
-            "fts5(${columns.joinToString(", ")}, content = '', contentless_delete = 1, " +
-                "tokenize = '${tokenizer.sql.replace("'", "''")}')"
-
+        // The name hashes the definition with a stand-in for the view, whose name comes from it.
         override val name: String =
-            indexName(collection.name, fnv1a64(fields.joinToString(", ") { it.sql } + " " + definition))
+            indexName(collection.name, fnv1a64(fields.joinToString(", ") { it.sql } + " " + definition("view")))
+
+        /** The view of each document's rowid, `doc`, and its fields as [columns], that FTS5 reads the text from. */
+        internal val view: String = searchView(name)
+
+        /** What the index is made of, as SQL: the part of `CREATE VIRTUAL TABLE` after `USING`. */
+        internal val definition: String = definition(view)
+
+        private fun definition(content: String): String =
+            "fts5(${columns.joinToString(", ")}, content = '$content', content_rowid = 'doc', " +
+                "tokenize = '${tokenizer.sql.replace("'", "''")}')"
 
         override fun toString(): String = "search ${collection.name}(${fields.joinToString(", ")}) $tokenizer"
 
@@ -124,7 +131,13 @@ public sealed class Index(
          */
         public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search {
             val scope = SearchScope().apply(terms)
-            return Lookup.Search(index = this, where = whereOrNull(where), terms = scope.terms, weights = scope.weights)
+            return Lookup.Search(
+                index = this,
+                where = whereOrNull(where),
+                terms = scope.terms,
+                weights = scope.weights,
+                marks = scope.marks,
+            )
         }
     }
 }
@@ -193,6 +206,9 @@ internal const val PREFIX: String = "nsq_"
 internal const val INDEX_PREFIX: String = "${PREFIX}idx_"
 
 /** [INDEX_PREFIX], the collection name, `_`, then [suffix]. Quote the result with [identifier] in SQL. */
+/** The view a full-text index named [name] reads its text from. */
+internal fun searchView(name: String): String = "${name}_text"
+
 internal fun indexName(collection: String, suffix: String): String = "$INDEX_PREFIX${collection}_$suffix"
 
 /** [PREFIX], the collection name, `_`, then [suffix]. Triggers have their own namespace. */

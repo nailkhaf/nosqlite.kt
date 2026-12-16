@@ -52,17 +52,23 @@ internal class SearchIndexTest {
         querySql("SELECT name FROM sqlite_schema WHERE type = 'trigger'").map { it.single()!! }.toSet()
 
     @Test
-    fun `an search index is a contentless FTS5 table with three triggers`() = runTest {
+    fun `a search index is an FTS5 table over a view of its fields with three triggers`() = runTest {
         val db = NoSqlite { +Notes }
         db.read { }
         val search: Index.Search = Notes.byText
 
         val sql = db.querySql("SELECT sql FROM sqlite_schema WHERE name = '${search.name}'").single().single()
+        val view = db.querySql("SELECT sql FROM sqlite_schema WHERE name = '${search.name}_text'").single().single()
 
         assertEquals(
-            """CREATE VIRTUAL TABLE "${search.name}" USING fts5(c0, c1, content = '', contentless_delete = 1, """ +
-                "tokenize = 'unicode61 remove_diacritics 2')",
+            """CREATE VIRTUAL TABLE "${search.name}" USING fts5(c0, c1, content = '${search.name}_text', """ +
+                "content_rowid = 'doc', tokenize = 'unicode61 remove_diacritics 2')",
             sql,
+        )
+        assertEquals(
+            """CREATE VIEW "${search.name}_text" AS SELECT rowid AS doc, data ->> '$.title' AS c0, """ +
+                "data ->> '$.body' AS c1 FROM \"nsq_notes\"",
+            view,
         )
         val searchIndexes: List<Index.Search> = listOf(Notes.byText, Notes.byTags, Notes.titles)
         assertEquals(searchIndexes.map { it.name }.toSet(), db.searchTables())
@@ -78,8 +84,8 @@ internal class SearchIndexTest {
     fun `search names are stable`() {
         val search: Index.Search = Notes.byText
         val titles: Index.Search = Notes.titles
-        assertEquals("nsq_idx_notes_39e69371e03b7303", search.name)
-        assertEquals("nsq_idx_notes_62abf3d03225198d", titles.name)
+        assertEquals("nsq_idx_notes_8e726aed93fcc604", search.name)
+        assertEquals("nsq_idx_notes_c9576fe2422cbf6c", titles.name)
         assertEquals("search notes(title, body) unicode61 remove_diacritics 2", search.toString())
     }
 
