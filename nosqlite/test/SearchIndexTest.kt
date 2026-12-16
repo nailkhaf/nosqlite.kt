@@ -29,7 +29,7 @@ internal class SearchIndexTest {
     object Notes : Collection("notes") {
         val byText = search("title", "body")
         val byTags = search("tags")
-        val titles = search("title", tokenizer = Tokenizer.Trigram)
+        val titles = search("title", tokenizer = Tokenizer.Trigram())
     }
 
     private val cafe = Note(uuid("cafe"), "Café in Oviedo", "Sidra and cachopo")
@@ -80,7 +80,7 @@ internal class SearchIndexTest {
         val titles: Index.Search = Notes.titles
         assertEquals("nsq_idx_notes_39e69371e03b7303", search.name)
         assertEquals("nsq_idx_notes_62abf3d03225198d", titles.name)
-        assertEquals("search notes(title, body) Unicode61", search.toString())
+        assertEquals("search notes(title, body) unicode61 remove_diacritics 2", search.toString())
     }
 
     @Test
@@ -120,6 +120,27 @@ internal class SearchIndexTest {
 
         assertEquals(listOf("Café in Oviedo"), db.matches(Notes.titles, "vied"))
         assertEquals(emptyList(), db.matches(Notes.titles, "vi"))
+    }
+
+    @Test
+    fun `tokenizer options decide what a word is and whether accents count`() = runTest {
+        val options = object : Collection("notes") {
+            val byTitle = search("title", tokenizer = Tokenizer.Unicode61(tokenChars = "+'"))
+            val accented = search("body", tokenizer = Tokenizer.Porter(removeDiacritics = 0))
+            val trigrams = search("body", tokenizer = Tokenizer.Trigram(removeDiacritics = false))
+        }
+        val db = NoSqlite { +options }
+
+        db.write { options.insert(Note(uuid("c"), "C++ and rock'n'roll", "Café crème")) }
+
+        assertEquals(listOf("C++ and rock'n'roll"), db.matches(options.byTitle, "\"c++\" \"rock''n''roll\""))
+        assertEquals(emptyList(), db.matches(options.byTitle, "c"))
+        assertEquals(listOf("C++ and rock'n'roll"), db.matches(options.accented, "café"))
+        assertEquals(emptyList(), db.matches(options.accented, "cafe"))
+        assertEquals(listOf("C++ and rock'n'roll"), db.matches(options.trigrams, "rèm"))
+        assertEquals(emptyList(), db.matches(options.trigrams, "rem"))
+        assertEquals("unicode61 remove_diacritics 2 tokenchars '+'''", options.byTitle.tokenizer.toString())
+        assertTrue(options.byTitle.name != Index.Search(options, listOf(Path("title")), Tokenizer.Unicode61()).name)
     }
 
     @Test
@@ -217,7 +238,7 @@ internal class SearchIndexTest {
             val search: Index.Search = Notes.byText
             NoSqlite(location) { +Notes }.apply { read { } }.close()
             val fewer = object : Collection("notes") {
-                val titles = search("title", tokenizer = Tokenizer.Trigram)
+                val titles = search("title", tokenizer = Tokenizer.Trigram())
             }
 
             val db = NoSqlite(location) { +fewer }
@@ -240,7 +261,7 @@ internal class SearchIndexTest {
                 val byText = search("title")
             }
             val trigrams = object : Collection("notes") {
-                val byText = search("title", tokenizer = Tokenizer.Trigram)
+                val byText = search("title", tokenizer = Tokenizer.Trigram())
             }
             NoSqlite(location) { +words }.apply { write { words.insert(cafe) } }.close()
 
@@ -312,6 +333,9 @@ internal class SearchIndexTest {
             }
         }
 
-        assertEquals("Collection 'twice' declares search twice(title) Unicode61 more than once", error.message)
+        assertEquals(
+            "Collection 'twice' declares search twice(title) unicode61 remove_diacritics 2 more than once",
+            error.message,
+        )
     }
 }

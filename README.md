@@ -220,8 +220,8 @@ calling it with words searches it:
 
 ```kotlin
 object Notes : Collection("notes") {
-    val byText = search("title", "body")                        // whole words, case and accents ignored
-    val titles = search("title", tokenizer = Tokenizer.Trigram) // any part of a word, three characters or more
+    val byText = search("title", "body")                          // whole words, case and accents ignored
+    val titles = search("title", tokenizer = Tokenizer.Trigram()) // any part of a word, 3 characters or more
 
     fun active(vararg words: String) = byText(*words) { "archived" eq false }
 }
@@ -250,21 +250,26 @@ full-text index and reads each of them by rowid, and its condition is checked on
 Only the named fields are indexed. A field that holds an array or an object is indexed as its JSON text, so each
 string in `"tags"` is a word, and a number or a boolean as its text. The tokenizer decides what a word is:
 
-- `Tokenizer.Unicode61`, the default: whole words in any language that separates them with spaces, case and accents
+- `Tokenizer.Unicode61()`, the default: whole words in any language that separates them with spaces, case and accents
   ignored, so `cafe` finds `Café`.
-- `Tokenizer.Porter`: as `Unicode61`, with English words reduced to their stem, so `running` finds `run`.
-- `Tokenizer.Trigram`: any part of a word three characters long or more, so `vied` finds `Oviedo`; its index is
+- `Tokenizer.Porter()`: as `Unicode61`, with English words reduced to their stem, so `running` finds `run`.
+- `Tokenizer.Trigram()`: any part of a word three characters long or more, so `vied` finds `Oviedo`; its index is
   several times larger. A word of one or two characters finds nothing on its own and is ignored next to longer
   words, so `titles("zz", "kotlin")` finds `Kotlin`.
 
-Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each
-document's rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
+Each tokenizer takes FTS5's options. `Unicode61` and `Porter` take `tokenChars`, characters that count as part of a
+word, so `Tokenizer.Unicode61(tokenChars = "+#")` keeps `C++` and `C#` whole, and `removeDiacritics`: 2, the
+default, ignores accents, 1 does too except on letters with more than one, and 0 keeps them, so `cafe` no longer
+finds `Café`. `Trigram(removeDiacritics = false)` keeps accents as well.
+
+Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each document's
+rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
 `upsert(collection, document)` by name included; an update re-indexes a document only when an indexed field changed.
-Like an index, it is named `nsq_idx_<collection>_` plus a hash of its fields and tokenizer: a new one is built from
-the documents already stored when the database opens, a changed one built again, and a removed one dropped with its
-triggers. `VACUUM` keeps the rowids of a table that has an index, which every collection's table has. The default
-`BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a full-text index fails
-to open with SQLite's `no such module: fts5`.
+Like an index, it is named `nsq_idx_<collection>_` plus a hash of its fields and tokenizer with its options: a new one
+is built from the documents already stored when the database opens, a changed one built again, and a removed one dropped
+with its triggers. `VACUUM` keeps the rowids of a table that has an index, which every collection's table has. The
+default `BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a full-text index
+fails to open with SQLite's `no such module: fts5`.
 
 ### Ids
 

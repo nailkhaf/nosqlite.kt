@@ -32,7 +32,7 @@ internal class SearchTest {
 
     object Notes : Collection("notes") {
         val byText = search("title", "body")
-        val titles = search("title", tokenizer = Tokenizer.Trigram)
+        val titles = search("title", tokenizer = Tokenizer.Trigram())
 
         fun active(vararg words: String) = byText(*words) { "archived" eq false }
     }
@@ -261,7 +261,7 @@ internal class SearchTest {
     @Test
     fun `a search reads as its index and words`() {
         assertEquals(
-            "search notes(title, body) Unicode61: \"sqlite\" and data ->> '$.archived' = 0",
+            "search notes(title, body) unicode61 remove_diacritics 2: \"sqlite\" and data ->> '$.archived' = 0",
             Notes.active("sqlite").toString(),
         )
     }
