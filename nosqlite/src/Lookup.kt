@@ -38,19 +38,22 @@ public sealed class Lookup(internal val collection: Collection) {
 
     /**
      * The documents of a full-text index that hold every one of [terms] and match a condition, made by calling the
-     * index. A search is only read, and its reads come best match first, by its fields' [weights].
+     * index. A search is only read, and its reads come best match first, by its fields' [weights]; with [marks], each
+     * document comes with its marked fields.
      */
     public class Search internal constructor(
         internal val index: Index.Search,
         internal val where: Where?,
         internal val terms: List<Term>,
         internal val weights: Map<String, Double> = emptyMap(),
+        internal val marks: List<Mark> = emptyList(),
     ) : Lookup(index.collection) {
         override val condition: Where? = where
 
-        override fun toString(): String {
-            val base = "$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}"
-            return if (weights.isEmpty()) base else base + weights.entries.joinToString(", ", ", weights ")
+        override fun toString(): String = buildString {
+            append("$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}")
+            if (weights.isNotEmpty()) append(weights.entries.joinToString(", ", ", weights "))
+            if (marks.isNotEmpty()) append(marks.joinToString(", ", ", marks ") { it.field })
         }
     }
 
@@ -180,6 +183,7 @@ internal fun Lookup.Search.withMatches(query: Query): SearchQuery = SearchQuery(
     index = index,
     terms = terms,
     weights = weights,
+    marks = marks,
     query = query.copy(condition = combine(condition, query.condition), orderBy = index.keys + query.orderBy),
 )
 

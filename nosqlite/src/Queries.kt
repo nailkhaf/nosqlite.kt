@@ -56,10 +56,10 @@ internal object Queries {
     )
 
     fun createIndex(index: Index.Many): Command<Unit> = command(
-        "CREATE INDEX ${identifier(index.name)} ON ${table(index.collection.name)} ${index.definition};",
+        "CREATE INDEX IF NOT EXISTS ${identifier(index.name)} ON ${table(index.collection.name)} ${index.definition};",
     )
 
-    fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
+    fun dropIndex(name: String): Command<Unit> = command("DROP INDEX IF EXISTS ${identifier(name)};")
 
     /**
      * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
@@ -78,12 +78,13 @@ internal object Queries {
     )
 
     /**
-     * The full-text index's FTS5 table, its triggers, then the rows of the documents already stored. The triggers are
-     * `<table>_insert`, `_update` and `_delete`, stored in `main` like the id trigger, as they read only `OLD` and
-     * `NEW`. FTS5 keys a row by its document's rowid: `VACUUM` keeps the rowids of a table with an index, and every
-     * collection has its id index. An update re-indexes the document only when one of its fields changed, by a delete
-     * and an insert: an upsert's `ON CONFLICT` overrides the conflict clause of a statement in a trigger it fires, so
-     * an `INSERT OR REPLACE` there would add the new terms beside the old ones.
+     * The full-text index's view and FTS5 table, its triggers, then the rows of the documents already stored. The
+     * triggers are `<table>_insert`, `_update` and `_delete`, stored in `main` like the id trigger, as they read only
+     * `OLD` and `NEW`. FTS5 keys a row by its document's rowid: `VACUUM` keeps the rowids of a table with an index, and
+     * every collection has its id index. An external content table forgets a row only by FTS5's `delete` command with
+     * the values it indexed, which `OLD` holds. An update re-indexes the document only when one of its fields changed,
+     * by a delete and an insert: an upsert's `ON CONFLICT` overrides the conflict clause of a statement in a trigger it
+     * fires, so an `INSERT OR REPLACE` there would add the new terms beside the old ones.
      */
     fun createSearchIndex(index: Index.Search): List<Command<Unit>> {
         val search = identifier(index.name)
@@ -91,42 +92,42 @@ internal object Queries {
         val columns = index.columns.joinToString(", ")
         fun values(row: String) = index.fields.joinToString(", ") { "$row.${it.sql}" }
         val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
+        val text = index.fields.zip(index.columns).joinToString(", ") { [field, column] -> "${field.sql} AS $column" }
         return listOf(
-            command("CREATE VIRTUAL TABLE $search USING ${index.definition};"),
+            command("CREATE VIEW IF NOT EXISTS ${identifier(index.view)} AS SELECT rowid AS doc, $text FROM $table;"),
+            command("CREATE VIRTUAL TABLE IF NOT EXISTS $search USING ${index.definition};"),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_insert")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_insert")}
             AFTER INSERT ON $table
             BEGIN
                 INSERT INTO $search (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
             END;
             """.trimIndent()),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_update")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_update")}
             AFTER UPDATE ON $table
             WHEN $changed
             BEGIN
-                DELETE FROM $search WHERE rowid = OLD.rowid;
+                INSERT INTO $search ($search, rowid, $columns) VALUES ('delete', OLD.rowid, ${values("OLD")});
                 INSERT INTO $search (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
             END;
             """.trimIndent()),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_delete")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_delete")}
             AFTER DELETE ON $table
             BEGIN
-                DELETE FROM $search WHERE rowid = OLD.rowid;
+                INSERT INTO $search ($search, rowid, $columns) VALUES ('delete', OLD.rowid, ${values("OLD")});
             END;
             """.trimIndent()),
-            command(
-                "INSERT INTO $search (rowid, $columns) " +
-                    "SELECT rowid, ${index.fields.joinToString(", ") { it.sql }} FROM $table;",
-            ),
+            command("INSERT INTO $search ($search) VALUES ('rebuild');"),
         )
     }
 
-    /** Drops the full-text index table [name], its shadow tables with it, and its triggers. */
+    /** Drops the full-text index table [name], its shadow tables with it, its triggers and its view. */
     fun dropSearchIndex(name: String): List<Command<Unit>> =
         listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
-            command("DROP TABLE ${identifier(name)};")
+            command("DROP TABLE IF EXISTS ${identifier(name)};") +
+            command("DROP VIEW IF EXISTS ${identifier(searchView(name))};")
 
     fun <T> select(collection: String, serializer: KSerializer<T>, select: Fragment): Statement<Unit, List<T>> =
         select.statement(rows { decode(collection, serializer, this) })
@@ -137,7 +138,8 @@ internal object Queries {
     /**
      * The documents of [search]'s index that hold its terms and that its query selects, joined with their [Rank],
      * FTS5's `bm25` with its field weights, so the read can order by it: SQLite walks the matches and seeks each
-     * document by rowid.
+     * document by rowid. With marks, each row is a JSON object of the document and the marked fields, which FTS5 makes
+     * from the index's view.
      */
     fun searchSql(search: SearchQuery): Fragment {
         val index = search.index
@@ -146,11 +148,21 @@ internal object Queries {
         val table = table(index.collection.name)
         // Set through `rank MATCH`, FTS5 still hands the matches over in rank order, so SQLite doesn't sort them.
         val rank = index.fields.joinToString(", ", "bm25(", ")") { (search.weights[it.field] ?: 1.0).toString() }
-        val hits = Fragment(
-            "SELECT ${document(query.fields)} FROM $table JOIN (SELECT rowid AS hit, rank FROM $fts " +
-                "WHERE $fts MATCH ? AND rank MATCH ?) ON $table.rowid = hit",
-            listOf(search.terms.searchQuery, SqlValue.Text(rank)),
-        )
+        val marks = search.marks.mapIndexed { i, mark ->
+            mark.sql(fts, index.fields.indexOfFirst { it.field == mark.field }) + " AS m$i"
+        }
+        val marked = search.marks.withIndex().joinToString("") { [i, mark] -> ", '${mark.field}', m$i" }
+        val document = if (marks.isEmpty()) {
+            document(query.fields)
+        } else {
+            "json_object('document', ${document(query.fields)}$marked)"
+        }
+        val hits = Fragment("SELECT $document FROM $table JOIN (") +
+            (listOf(Fragment("SELECT rowid AS hit"), Fragment("rank")) + marks).joinToFragment(", ") +
+            Fragment(
+                " FROM $fts WHERE $fts MATCH ? AND rank MATCH ?) ON $table.rowid = hit",
+                listOf(search.terms.searchQuery, SqlValue.Text(rank)),
+            )
         return hits + where(query.condition) + page(query)
     }
 
@@ -181,7 +193,7 @@ internal object Queries {
      * document has an object, so a missing parent is left out too. Alternative keys are tried in order.
      */
     private fun List<Field>.selection(parent: String): String {
-        val members = groupBy { it.name }.map { (name, same) ->
+        val members = groupBy { it.name }.map { [name, same] ->
             val whole = same.any { it.fields.isEmpty() }
             val inside = same.flatMap { it.fields }
             val values = (listOf(name) + same.flatMap { it.alternatives }).distinct().map { key ->
@@ -271,7 +283,7 @@ internal object Queries {
             SELECT id, collection, json(before), json(after), timestamp
             FROM ${identifier(PENDING_CHANGES)} ORDER BY rowid LIMIT ? OFFSET ?;
         """.trimIndent(),
-        encode = { (limit, offset) ->
+        encode = { [limit, offset] ->
             bindLong(1, limit.toLong())
             bindLong(2, offset.toLong())
         },
@@ -356,6 +368,15 @@ internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}
 private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
 
+/** FTS5's `highlight` or `snippet` of [column] of the index [search]. */
+private fun Mark.sql(search: String, column: Int): Fragment = when (this) {
+    is Mark.Highlight -> Fragment("highlight($search, $column, ?, ?)", listOf(SqlValue.Text(start), SqlValue.Text(end)))
+    is Mark.Snippet -> Fragment(
+        "snippet($search, $column, ?, ?, ?, ?)",
+        listOf(SqlValue.Text(start), SqlValue.Text(end), SqlValue.Text(cut), SqlValue.Integer(words.toLong())),
+    )
+}
+
 /**
  * These terms as an FTS5 query: each one quoted, so none is an operator, and all of them must match. Words and prefixes
  * stand side by side, where FTS5 drops one that the tokenizer reads as nothing, such as `!!`; an `anyOf` group needs an
@@ -363,7 +384,7 @@ private fun where(condition: Where?): Fragment =
  */
 internal val List<Term>.searchQuery: SqlValue.Text
     get() {
-        val (groups, words) = partition { it is Term.AnyOf }
+        val [groups, words] = partition { it is Term.AnyOf }
         val parts = listOf(words.joinToString(" ") { it.match }).filter(String::isNotEmpty) + groups.map { it.match }
         return SqlValue.Text(parts.joinToString(" AND ").ifEmpty { EMPTY_PHRASE })
     }

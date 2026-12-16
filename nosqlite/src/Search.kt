@@ -12,14 +12,24 @@ internal sealed class Term {
     class AnyOf(val terms: List<Term>) : Term()
 }
 
+/** A field a search returns with its matched words marked, built in [SearchScope]. */
+internal sealed class Mark(val field: String) {
+    /** The whole field, each matched word between [start] and [end]. */
+    class Highlight(field: String, val start: String, val end: String) : Mark(field)
+
+    /** About [words] words of the field around its matches, marked as in [Highlight], [cut] where text is left out. */
+    class Snippet(field: String, val start: String, val end: String, val cut: String, val words: Int) : Mark(field)
+}
+
 /**
  * A read of a [Lookup.Search], for [Queries.searchSql]: the [index] to search, the [terms] every document found holds,
- * the field [weights] of its rank, and the read's [query] with the lookup's condition and order.
+ * the field [weights] of its rank, the fields it [marks], and the read's [query] with the lookup's condition and order.
  */
 internal class SearchQuery(
     val index: Index.Search,
     val terms: List<Term>,
     val weights: Map<String, Double>,
+    val marks: List<Mark>,
     val query: Query,
 )
 
@@ -30,6 +40,8 @@ internal class SearchQuery(
  * "categ".prefix                               // any word starting with it: category, categories
  * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
  * weight("question", 2.0)                      // a match in question counts twice as much as one elsewhere
+ * highlight("question", "<b>", "</b>")         // the question, matched words marked
+ * snippet("answer", "<b>", "</b>")             // about ten words of the answer around its matches
  * ```
  * Every term written in the block must match, in any field and any order. Each one is quoted, so any text is safe to
  * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf`; a block
@@ -47,6 +59,29 @@ public class SearchScope internal constructor() : TermScope() {
      */
     public fun weight(field: String, weight: Double) {
         weights[field] = weight
+    }
+
+    internal val marks: List<Mark>
+        field = mutableListOf()
+
+    /**
+     * Returns [field], one of the index's fields, with every word the search matched between [start] and [end]:
+     * `highlight("question", "<b>", "</b>")`. A search with marks reads each document found as a JSON object of the
+     * document, under `document`, and each marked field under its name, so it decodes into a class such as
+     * `CardFound(val document: Card, val question: String)`. Mark a field once; a field the index doesn't have comes
+     * back empty.
+     */
+    public fun highlight(field: String, start: String, end: String) {
+        marks += Mark.Highlight(field, start, end)
+    }
+
+    /**
+     * Returns about [words] words of [field], at most 64, around the words the search matched, marked as with
+     * [highlight], with [cut] where the field's text goes on: `snippet("answer", "<b>", "</b>")` gives
+     * `…two <b>cats</b> and a dog…`. A field without a match gives its start.
+     */
+    public fun snippet(field: String, start: String, end: String, cut: String = "…", words: Int = 10) {
+        marks += Mark.Snippet(field, start, end, cut, words)
     }
 }
 

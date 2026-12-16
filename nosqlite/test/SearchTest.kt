@@ -30,6 +30,12 @@ internal class SearchTest {
     @Serializable
     data class Title(val title: String)
 
+    @Serializable
+    data class Found(val document: Note, val title: String, val body: String)
+
+    @Serializable
+    data class TitleFound(val document: Title, val title: String)
+
     object Notes : Collection("notes") {
         val byText = search("title", "body")
         val titles = search("title", tokenizer = Tokenizer.Trigram())
@@ -327,6 +333,56 @@ internal class SearchTest {
     }
 
     @Test
+    fun `highlight marks the matched words of a field and snippet the words around them`() = runTest {
+        val db = database()
+        val search = Notes.byText {
+            anyOf { "sqlite".word; "drive".prefix }
+            highlight("title", "[", "]")
+            snippet("body", "<", ">", cut = "...", words = 4)
+        }
+
+        assertEquals(
+            listOf(
+                Found(kotlin, "Kotlin", "A multiplatform <driver> that..."),
+                Found(draft, "Draft about [sqlite]", "unfinished"),
+            ),
+            db.read<List<Found>> { search.list<Found> { where { "day" gt 1 } } }.sortedBy { it.document.day },
+        )
+        val best = Notes.byText { "sqlite".word; highlight("title", "[", "]"); snippet("body", "<", ">", "...", 4) }
+        assertEquals(
+            Found(sqlite, "[SQLite]", "<sqlite> <sqlite>, the jsonb..."),
+            db.read<Found?> { best.firstOrNull<Found>() },
+        )
+    }
+
+    @Test
+    fun `marks follow writes and go with select`() = runTest {
+        val db = database()
+        db.write { Notes.byId(cafe.id).update(buildJsonObject { put("title", "Sidrería in Gijón") }) }
+        val search = Notes.byText { "gijon".word; highlight("title", "*", "*") }
+
+        assertEquals(
+            listOf(TitleFound(Title("Sidrería in Gijón"), "Sidrería in *Gijón*")),
+            db.read<List<TitleFound>> { search.list<TitleFound> { select<Title>() } },
+        )
+        val old = Notes.byText { "oviedo".word; highlight("title", "*", "*") }
+        assertEquals(emptyList(), db.read<List<TitleFound>> { old.list<TitleFound>() })
+        db.write { Notes.byId(cafe.id).delete() }
+        assertEquals(emptyList(), db.read<List<TitleFound>> { search.list<TitleFound>() })
+    }
+
+    @Serializable
+    data class DayFound(val document: Note, val day: String?)
+
+    @Test
+    fun `a mark of a field the index does not have comes back empty`() = runTest {
+        val db = database()
+        val search = Notes.byText { "oviedo".word; highlight("day", "[", "]") }
+
+        assertEquals(listOf(DayFound(cafe, "")), db.read<List<DayFound>> { search.list<DayFound>() })
+    }
+
+    @Test
     fun `a search reads as its index and words`() {
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"sqlite\" and data ->> '$.archived' = 0",
@@ -337,8 +393,8 @@ internal class SearchTest {
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
         )
         assertEquals(
-            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2.0",
-            Notes.byText { "a".word; weight("title", 2.0) }.toString(),
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2.0, marks body",
+            Notes.byText { "a".word; weight("title", 2.0); snippet("body", "[", "]") }.toString(),
         )
     }
 }

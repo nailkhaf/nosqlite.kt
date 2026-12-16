@@ -263,6 +263,23 @@ match in `title` counts twice as much as one in a field without a weight. A sear
 SQLite finds the matches in the full-text index and reads each of them by rowid, and its condition is checked on
 those.
 
+The block of terms can also mark the words a search matched. `highlight("title", "<b>", "</b>")` returns the whole
+field with each matched word between the two marks, and `snippet("body", "<b>", "</b>")` about ten words of the field
+around its matches, marked the same way, with `…` where text is cut (`cut` and `words`, at most 64, change these); a
+field without a match gives its start. A search with marks reads each document as a JSON object of the document, under
+`document`, and each marked field under its name, so it decodes into a class of your own:
+
+```kotlin
+@Serializable
+data class NoteFound(val document: Note, val title: String, val body: String)
+
+Notes.byText {
+    for (word in words) anyOf { word.word; word.prefix }                // words split as in `active`
+    highlight("title", "<b>", "</b>")
+    snippet("body", "<b>", "</b>")
+}.list<NoteFound> { limit(20) }
+```
+
 Only the named fields are indexed. A field that holds an array or an object is indexed as its JSON text, so each
 string in `"tags"` is a word, and a number or a boolean as its text. The tokenizer decides what a word is:
 
@@ -278,14 +295,15 @@ word, so `Tokenizer.Unicode61(tokenChars = "+#")` keeps `C++` and `C#` whole, an
 `RemoveDiacritics.All`, the default, ignores accents, `Single` does too except on letters with more than one, and
 `None` keeps them, so `cafe` no longer finds `Café`. `Trigram(removeDiacritics = false)` keeps accents as well.
 
-Each full-text index is an SQLite FTS5 table that holds only the index, not a copy of the text, keyed by each document's
-rowid. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
+Each full-text index is an SQLite FTS5 table that holds only the index, keyed by each document's rowid, and reads the
+text from a view of the indexed fields, `nsq_idx_<collection>_<hash>_text`, only to mark it, so the text is not stored
+twice. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
 `upsert(collection, document)` by name included; an update re-indexes a document only when an indexed field changed.
 Like an index, it is named `nsq_idx_<collection>_` plus a hash of its fields and tokenizer with its options: a new one
 is built from the documents already stored when the database opens, a changed one built again, and a removed one dropped
-with its triggers. `VACUUM` keeps the rowids of a table that has an index, which every collection's table has. The
-default `BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a full-text index
-fails to open with SQLite's `no such module: fts5`.
+with its triggers and its view. `VACUUM` keeps the rowids of a table that has an index, which every collection's table
+has. The default `BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a
+full-text index fails to open with SQLite's `no such module: fts5`.
 
 ### Ids
 
