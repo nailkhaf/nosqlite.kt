@@ -115,8 +115,8 @@ public sealed class Index(
          * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. A word may be the start of a
          * longer one, and `anyOf` matches any of several forms, a document matching more of them ranking higher:
          * ```
-         * fun active(text: String) = byText(where = { "archived" eq false }) {
-         *     for (word in text.split(" ")) anyOf { word.word; word.prefix }
+         * fun active(words: List<String>) = byText(where = { "archived" eq false }) {
+         *     for (word in words) anyOf { word.word; word.prefix }
          * }
          * ```
          */

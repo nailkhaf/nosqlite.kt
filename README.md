@@ -223,8 +223,9 @@ object Notes : Collection("notes") {
     val byText = search("title", "body")                          // whole words, case and accents ignored
     val titles = search("title", tokenizer = Tokenizer.Trigram()) // any part of a word, 3 characters or more
 
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")               // what Unicode61 splits words on
     fun active(text: String) = byText(where = { "archived" eq false }) {
-        for (word in text.split(" ")) anyOf { word.word; word.prefix }
+        for (word in text.split(nonWord)) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
     }
 }
 
@@ -249,7 +250,8 @@ with it, and `anyOf { }` any one of the terms in its block. Every term the block
 more of an `anyOf`'s terms ranks higher, so `anyOf { "cat".word; "cat".prefix }` finds `Cat` and `Category`, `Cat`
 first. A term with no letters or digits, such as `-` (or, in a trigram index, one shorter than three characters), is
 ignored next to other words and inside an `anyOf`, but an `anyOf` left with no terms, an empty block, or only such terms
-find nothing.
+find nothing. FTS5 can't leave out a group the tokenizer reads as nothing, so the app splits typed text into words of
+letters and digits first, as `active` does above.
 
 A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
 block adds `where`, `select`, `limit` and `offset`; to change documents, use an index or `byId`. Without `orderBy`
