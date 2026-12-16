@@ -96,32 +96,36 @@ public sealed class Index(
 
         /**
          * The documents whose indexed fields hold [word] and every one of [words], in any field and any order, that
-         * also match [where], as a [Lookup.Search]; reads without `orderBy` come best match first. Each entry is
-         * quoted, so any text is safe to pass, and one with several words is a phrase: `byText("new york", "pizza")`
-         * finds the two words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole
-         * words for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. For words that come from the user's text,
-         * or for prefixes and alternatives, write them in the block of the other overload. Declare a function next to
-         * the index for each way it is meant to be used:
+         * also match [where], as a [Lookup.Search]; reads come best match first, every field weighted the same. Each
+         * entry is quoted, so any text is safe to pass, and one with several words is a phrase:
+         * `byText("new york", "pizza")` finds the two words side by side, and `pizza` anywhere. Each entry matches as
+         * the [tokenizer] reads it, whole words for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. For words
+         * that come from the user's text, prefixes, alternatives or field weights, write them in the block of the
+         * other overload. Declare a function next to the index for each way it is meant to be used:
          * ```
          * val byText = search("title", "body")
          * fun active(word: String) = byText(word) { "archived" eq false }
          * ```
          */
         public operator fun invoke(word: String, vararg words: String, where: Condition = {}): Lookup.Search =
-            Lookup.Search(this, whereOrNull(where), (listOf(word) + words).map(Term::Word))
+            Lookup.Search(index = this, where = whereOrNull(where), terms = (listOf(word) + words).map(Term::Word))
 
         /**
          * The documents whose indexed fields hold every one of the [terms] written in its block, that also match
-         * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. A word may be the start of a
-         * longer one, and `anyOf` matches any of several forms, a document matching more of them ranking higher:
+         * [where], as a [Lookup.Search]; reads come best match first, by the block's field weights. A word may be the
+         * start of a longer one, and `anyOf` matches any of several forms, a document matching more of them ranking
+         * higher:
          * ```
          * fun active(words: List<String>) = byText(where = { "archived" eq false }) {
          *     for (word in words) anyOf { word.word; word.prefix }
+         *     weight("title", 2.0)
          * }
          * ```
          */
-        public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search =
-            Lookup.Search(this, whereOrNull(where), SearchScope().apply(terms).terms)
+        public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search {
+            val scope = SearchScope().apply(terms)
+            return Lookup.Search(index = this, where = whereOrNull(where), terms = scope.terms, weights = scope.weights)
+        }
     }
 }
 

@@ -38,17 +38,20 @@ public sealed class Lookup(internal val collection: Collection) {
 
     /**
      * The documents of a full-text index that hold every one of [terms] and match a condition, made by calling the
-     * index. A search is only read: reads without `orderBy` come best match first.
+     * index. A search is only read, and its reads come best match first, by its fields' [weights].
      */
     public class Search internal constructor(
         internal val index: Index.Search,
         internal val where: Where?,
         internal val terms: List<Term>,
+        internal val weights: Map<String, Double> = emptyMap(),
     ) : Lookup(index.collection) {
         override val condition: Where? = where
 
-        override fun toString(): String =
-            "$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}"
+        override fun toString(): String {
+            val base = "$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}"
+            return if (weights.isEmpty()) base else base + weights.entries.joinToString(", ", ", weights ")
+        }
     }
 
     /** The document whose id is [value]; there is at most one. Its `id` field stores [Uuid.toString]. */
@@ -139,7 +142,7 @@ public suspend fun <T> Lookup.Many.update(serializer: KSerializer<T>, value: T, 
 context(_: WriteScope)
 public suspend fun Lookup.Many.delete(): Int = collection.delete(condition)
 
-/** The documents found that [query] selects, as [T], best match first without `orderBy`. */
+/** The documents found that [query] selects, as [T], best match first and then by its `orderBy`. */
 context(_: ReadScope)
 public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBlock = {}): List<T> =
     list(serializer(), query)
@@ -147,7 +150,7 @@ public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBl
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
-    collection.list(serializer, Queries.searchSql(index, terms, withMatches(query(query))))
+    collection.list(serializer, Queries.searchSql(withMatches(query(query))))
 
 /** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
 context(_: ReadScope)
@@ -157,7 +160,7 @@ public suspend inline fun <reified T> Lookup.Search.firstOrNull(noinline query: 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
-    collection.list(serializer, Queries.searchSql(index, terms, withMatches(firstQuery(query)))).firstOrNull()
+    collection.list(serializer, Queries.searchSql(withMatches(firstQuery(query)))).firstOrNull()
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -167,15 +170,17 @@ public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
-    collection.stream(serializer, Queries.searchSql(index, terms, withMatches(query(query))))
+    collection.stream(serializer, Queries.searchSql(withMatches(query(query))))
 
 /**
- * [query] with this search's condition as well, for [Queries.searchSql]. Without `orderBy` the index's key, the rank,
- * orders the documents found.
+ * This search read with [query], for [Queries.searchSql]: [query] takes this search's condition as well, and the
+ * index's key, the rank, orders the documents found, [query]'s `orderBy` those of equal rank.
  */
-internal fun Lookup.Search.withMatches(query: Query): Query = query.copy(
-    condition = combine(condition, query.condition),
-    orderBy = query.orderBy.ifEmpty { index.keys },
+internal fun Lookup.Search.withMatches(query: Query): SearchQuery = SearchQuery(
+    index = index,
+    terms = terms,
+    weights = weights,
+    query = query.copy(condition = combine(condition, query.condition), orderBy = index.keys + query.orderBy),
 )
 
 internal fun idCondition(value: Uuid): Where =
