@@ -63,7 +63,11 @@ public abstract class Collection(public val name: String, public val tracked: Bo
      * A full-text index on [first] and [rest], split into terms by [tokenizer]. Only these fields are indexed; one
      * that holds an array or an object is indexed as its JSON text, and a number or a boolean as its text.
      */
-    protected fun search(first: String, vararg rest: String, tokenizer: Tokenizer = Tokenizer.Unicode61): Index.Search =
+    protected fun search(
+        first: String,
+        vararg rest: String,
+        tokenizer: Tokenizer = Tokenizer.Unicode61(),
+    ): Index.Search =
         searchIndexes.register(Index.Search(this, (listOf(first) + rest).map(::Path), tokenizer))
 
     private fun <I : Index> MutableList<I>.register(index: I): I {
