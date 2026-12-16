@@ -32,6 +32,7 @@ public class SearchScope internal constructor() : TermScope() {
     /**
      * How much a match in [field], one of the index's fields, counts toward a document's rank, against 1 for every
      * field not given a weight: `weight("question", 2.0)` ranks a match in `question` above the same match elsewhere.
+     * A weight for a field the index doesn't have changes nothing.
      */
     public fun weight(field: String, weight: Double) {
         weights[field] = weight

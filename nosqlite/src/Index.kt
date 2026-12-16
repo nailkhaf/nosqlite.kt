@@ -124,8 +124,6 @@ public sealed class Index(
          */
         public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search {
             val scope = SearchScope().apply(terms)
-            val unknown = scope.weights.keys - fields.map { it.field }.toSet()
-            require(unknown.isEmpty()) { "$this has no field $unknown to weigh" }
             return Lookup.Search(this, whereOrNull(where), scope.terms, scope.weights)
         }
     }

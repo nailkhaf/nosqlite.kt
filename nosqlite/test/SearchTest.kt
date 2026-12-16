@@ -163,11 +163,6 @@ internal class SearchTest {
     }
 
     @Test
-    fun `a weight names one of the index fields`() {
-        assertFails { Notes.byText { "oviedo".word; weight("titel", 2.0) } }
-    }
-
-    @Test
     fun `a condition narrows the matches`() = runTest {
         val db = database()
 
