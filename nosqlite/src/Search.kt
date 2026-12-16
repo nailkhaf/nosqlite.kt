@@ -13,6 +13,17 @@ internal sealed class Term {
 }
 
 /**
+ * A read of a [Lookup.Search], for [Queries.searchSql]: the [index] to search, the [terms] every document found holds,
+ * the field [weights] of its rank, and the read's [query] with the lookup's condition and order.
+ */
+internal class SearchQuery(
+    val index: Index.Search,
+    val terms: List<Term>,
+    val weights: Map<String, Double>,
+    val query: Query,
+)
+
+/**
  * Builds what a search looks for, each term written as a statement, as in `orderBy`'s block:
  * ```
  * "what".word                                  // the whole word

@@ -150,7 +150,7 @@ public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBl
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
-    collection.list(serializer, Queries.searchSql(this, withMatches(query(query))))
+    collection.list(serializer, Queries.searchSql(withMatches(query(query))))
 
 /** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
 context(_: ReadScope)
@@ -160,7 +160,7 @@ public suspend inline fun <reified T> Lookup.Search.firstOrNull(noinline query: 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
-    collection.list(serializer, Queries.searchSql(this, withMatches(firstQuery(query)))).firstOrNull()
+    collection.list(serializer, Queries.searchSql(withMatches(firstQuery(query)))).firstOrNull()
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -170,15 +170,17 @@ public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
-    collection.stream(serializer, Queries.searchSql(this, withMatches(query(query))))
+    collection.stream(serializer, Queries.searchSql(withMatches(query(query))))
 
 /**
- * [query] with this search's condition as well, for [Queries.searchSql]. The index's key, the rank, orders the
- * documents found, and [query]'s `orderBy` orders those of equal rank.
+ * This search read with [query], for [Queries.searchSql]: [query] takes this search's condition as well, and the
+ * index's key, the rank, orders the documents found, [query]'s `orderBy` those of equal rank.
  */
-internal fun Lookup.Search.withMatches(query: Query): Query = query.copy(
-    condition = combine(condition, query.condition),
-    orderBy = index.keys + query.orderBy,
+internal fun Lookup.Search.withMatches(query: Query): SearchQuery = SearchQuery(
+    index,
+    terms,
+    weights,
+    query.copy(condition = combine(condition, query.condition), orderBy = index.keys + query.orderBy),
 )
 
 internal fun idCondition(value: Uuid): Where =

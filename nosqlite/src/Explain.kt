@@ -65,7 +65,7 @@ public suspend fun Lookup.Many.explain(query: QueryBlock = {}): QueryPlan =
 context(_: ReadScope)
 public suspend fun Lookup.Search.explain(query: QueryBlock = {}): QueryPlan {
     val found = withMatches(query(query))
-    return collection.explain(Queries.searchSql(this, found), found.orderBy)
+    return collection.explain(Queries.searchSql(found), found.query.orderBy)
 }
 
 context(_: ReadScope)
