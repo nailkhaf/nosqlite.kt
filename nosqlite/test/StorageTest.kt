@@ -456,7 +456,7 @@ internal class StorageTest {
             "_pending_changes" to "Collection name is reserved: '_pending_changes'",
         )
 
-        for ((name, message) in invalid) {
+        for ([name, message] in invalid) {
             val upsertError = assertFailsWith<IllegalArgumentException> {
                 db.write(untracked = true) { upsert(name, note) }
             }
@@ -586,7 +586,7 @@ internal class StorageTest {
             "idxfoo" to "Invalid collection name: 'idxfoo'",
         )
 
-        for ((name, message) in invalid) {
+        for ([name, message] in invalid) {
             val error = assertFailsWith<IllegalArgumentException> {
                 object : Collection(name) {}
             }

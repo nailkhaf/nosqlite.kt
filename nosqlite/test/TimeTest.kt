@@ -79,7 +79,7 @@ internal class TimeTest {
     /** Plain with a document per time, one with null times and one with neither field. */
     private suspend fun database(): NoSqlite = NoSqlite { +Plain }.also { db ->
         db.write {
-            for ((label, time) in times) Plain.insert(Card(uuid(label), schedule = Schedule(time), createdAt = time))
+            for ([label, time] in times) Plain.insert(Card(uuid(label), schedule = Schedule(time), createdAt = time))
             Plain.insert(Card(uuid("none")))
             Plain.insert(Bare(uuid("bare")))
         }
@@ -203,7 +203,7 @@ internal class TimeTest {
                 "f" to Instant.parse("2026-12-10T00:00:01Z"),
             )
             db.write {
-                for ((label, due) in dues) {
+                for ([label, due] in dues) {
                     Cards.insert(Card(uuid(label), schedule = Schedule(due)))
                     EpochCards.insert(EpochCard(uuid(label), "yes", EpochSchedule(due.toEpochMilliseconds())))
                 }
@@ -234,7 +234,7 @@ internal class TimeTest {
     fun `composite and mixed-direction indexes seek a time key without sorting`() = runTest {
         val db = NoSqlite { +Decks; +Latest }
         db.write {
-            for ((label, time) in times) {
+            for ([label, time] in times) {
                 for (collection in listOf(Decks, Latest)) {
                     collection.insert(Card(uuid(label), deck = "kotlin", schedule = Schedule(time)))
                     collection.insert(Card(uuid("$label-swift"), deck = "swift", schedule = Schedule(time)))

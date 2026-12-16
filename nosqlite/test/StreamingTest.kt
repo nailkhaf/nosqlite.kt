@@ -67,7 +67,7 @@ internal class StreamingTest {
     fun `stream follows the order and the condition and the page`() = runTest {
         val db = database()
 
-        for ((i, order) in orders.withIndex()) {
+        for ([i, order] in orders.withIndex()) {
             val query: QueryScope.() -> Unit = { order(); where { "age" neq null }; limit(4); offset(1) }
 
             val listed = db.read { Users.list<User>(query) }

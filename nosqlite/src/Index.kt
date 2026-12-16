@@ -205,10 +205,10 @@ internal const val PREFIX: String = "nsq_"
 /** Prefix of every index. A collection name cannot start with `idx`, so no table is `nsq_idx...`. */
 internal const val INDEX_PREFIX: String = "${PREFIX}idx_"
 
-/** [INDEX_PREFIX], the collection name, `_`, then [suffix]. Quote the result with [identifier] in SQL. */
 /** The view a full-text index named [name] reads its text from. */
 internal fun searchView(name: String): String = "${name}_text"
 
+/** [INDEX_PREFIX], the collection name, `_`, then [suffix]. Quote the result with [identifier] in SQL. */
 internal fun indexName(collection: String, suffix: String): String = "$INDEX_PREFIX${collection}_$suffix"
 
 /** [PREFIX], the collection name, `_`, then [suffix]. Triggers have their own namespace. */

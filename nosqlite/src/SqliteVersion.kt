@@ -18,5 +18,5 @@ internal fun requireSupported(version: String) {
 private fun compareVersions(a: String, b: String): Int {
     val left = a.split('.').map(String::toInt)
     val right = b.split('.').map(String::toInt)
-    return left.zip(right).map { (l, r) -> l.compareTo(r) }.firstOrNull { it != 0 } ?: left.size.compareTo(right.size)
+    return left.zip(right).map { [l, r] -> l.compareTo(r) }.firstOrNull { it != 0 } ?: left.size.compareTo(right.size)
 }

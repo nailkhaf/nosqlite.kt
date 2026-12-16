@@ -264,7 +264,7 @@ internal class SearchIndexTest {
     }
 
     @Test
-    fun `changing an search index definition builds it again`() = runTest {
+    fun `changing a search index definition builds it again`() = runTest {
         withTempFile { location ->
             val words = object : Collection("notes") {
                 val byText = search("title")
@@ -284,7 +284,7 @@ internal class SearchIndexTest {
     }
 
     @Test
-    fun `reopening keeps an search index and its rows`() = runTest {
+    fun `reopening keeps a search index and its rows`() = runTest {
         withTempFile { location ->
             NoSqlite(location) { +Notes }.apply { write { Notes.insert(cafe) } }.close()
 
