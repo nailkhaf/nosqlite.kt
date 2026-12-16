@@ -56,10 +56,10 @@ internal object Queries {
     )
 
     fun createIndex(index: Index.Many): Command<Unit> = command(
-        "CREATE INDEX ${identifier(index.name)} ON ${table(index.collection.name)} ${index.definition};",
+        "CREATE INDEX IF NOT EXISTS ${identifier(index.name)} ON ${table(index.collection.name)} ${index.definition};",
     )
 
-    fun dropIndex(name: String): Command<Unit> = command("DROP INDEX ${identifier(name)};")
+    fun dropIndex(name: String): Command<Unit> = command("DROP INDEX IF EXISTS ${identifier(name)};")
 
     /**
      * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
@@ -94,17 +94,17 @@ internal object Queries {
         val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
         val text = index.fields.zip(index.columns).joinToString(", ") { (field, column) -> "${field.sql} AS $column" }
         return listOf(
-            command("CREATE VIEW ${identifier(index.view)} AS SELECT rowid AS doc, $text FROM $table;"),
-            command("CREATE VIRTUAL TABLE $search USING ${index.definition};"),
+            command("CREATE VIEW IF NOT EXISTS ${identifier(index.view)} AS SELECT rowid AS doc, $text FROM $table;"),
+            command("CREATE VIRTUAL TABLE IF NOT EXISTS $search USING ${index.definition};"),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_insert")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_insert")}
             AFTER INSERT ON $table
             BEGIN
                 INSERT INTO $search (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
             END;
             """.trimIndent()),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_update")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_update")}
             AFTER UPDATE ON $table
             WHEN $changed
             BEGIN
@@ -113,7 +113,7 @@ internal object Queries {
             END;
             """.trimIndent()),
             command("""
-            CREATE TRIGGER main.${identifier("${index.name}_delete")}
+            CREATE TRIGGER IF NOT EXISTS main.${identifier("${index.name}_delete")}
             AFTER DELETE ON $table
             BEGIN
                 INSERT INTO $search ($search, rowid, $columns) VALUES ('delete', OLD.rowid, ${values("OLD")});
@@ -126,7 +126,7 @@ internal object Queries {
     /** Drops the full-text index table [name], its shadow tables with it, its triggers and its view. */
     fun dropSearchIndex(name: String): List<Command<Unit>> =
         listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
-            command("DROP TABLE ${identifier(name)};") +
+            command("DROP TABLE IF EXISTS ${identifier(name)};") +
             command("DROP VIEW IF EXISTS ${identifier(searchView(name))};")
 
     fun <T> select(collection: String, serializer: KSerializer<T>, select: Fragment): Statement<Unit, List<T>> =
