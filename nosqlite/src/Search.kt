@@ -18,13 +18,29 @@ internal sealed class Term {
  * "what".word                                  // the whole word
  * "categ".prefix                               // any word starting with it: category, categories
  * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
+ * weight("question", 2.0)                      // a match in question counts twice as much as one elsewhere
  * ```
  * Every term written in the block must match, in any field and any order. Each one is quoted, so any text is safe to
  * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf`; a block
  * without terms, or an `anyOf` without any or with only such terms, matches nothing.
  */
 @QueryDsl
-public class SearchScope internal constructor() {
+public class SearchScope internal constructor() : TermScope() {
+    internal val weights: Map<String, Double>
+        field = mutableMapOf()
+
+    /**
+     * How much a match in [field], one of the index's fields, counts toward a document's rank, against 1 for every
+     * field not given a weight: `weight("question", 2.0)` ranks a match in `question` above the same match elsewhere.
+     */
+    public fun weight(field: String, weight: Double) {
+        weights[field] = weight
+    }
+}
+
+/** The terms of a search or of an `anyOf`; see [SearchScope]. */
+@QueryDsl
+public open class TermScope internal constructor() {
     internal val terms: List<Term>
         field = mutableListOf()
 
@@ -41,8 +57,8 @@ public class SearchScope internal constructor() {
      * Any one of the terms written in [block]: `anyOf { "request".word; "requests".word }`. Their scores add up, so a
      * document matching several of them ranks above one matching only one.
      */
-    public fun anyOf(block: SearchScope.() -> Unit) {
-        add(Term.AnyOf(SearchScope().apply(block).terms))
+    public fun anyOf(block: TermScope.() -> Unit) {
+        add(Term.AnyOf(TermScope().apply(block).terms))
     }
 
     private fun add(term: Term) {

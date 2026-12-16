@@ -135,16 +135,19 @@ internal object Queries {
         Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page(query)
 
     /**
-     * The documents of [index] that hold every one of [terms] and that [query] selects, joined with their [Rank], so
-     * the read can order by it: SQLite walks the matches and seeks each document by rowid.
+     * The documents [lookup] finds that [query] selects, joined with their [Rank], FTS5's `bm25` with the lookup's
+     * field weights, so the read can order by it: SQLite walks the matches and seeks each document by rowid.
      */
-    fun searchSql(index: Index.Search, terms: List<Term>, query: Query): Fragment {
+    fun searchSql(lookup: Lookup.Search, query: Query): Fragment {
+        val index = lookup.index
         val search = identifier(index.name)
         val table = table(index.collection.name)
+        // Set through `rank MATCH`, FTS5 still hands the matches over in rank order, so SQLite doesn't sort them.
+        val rank = index.fields.joinToString(", ", "bm25(", ")") { (lookup.weights[it.field] ?: 1.0).toString() }
         val hits = Fragment(
-            "SELECT ${document(query.fields)} FROM $table " +
-                "JOIN (SELECT rowid AS hit, rank FROM $search WHERE $search MATCH ?) ON $table.rowid = hit",
-            listOf(terms.searchQuery),
+            "SELECT ${document(query.fields)} FROM $table JOIN (SELECT rowid AS hit, rank FROM $search " +
+                "WHERE $search MATCH ? AND rank MATCH ?) ON $table.rowid = hit",
+            listOf(lookup.terms.searchQuery, SqlValue.Text(rank)),
         )
         return hits + where(query.condition) + page(query)
     }

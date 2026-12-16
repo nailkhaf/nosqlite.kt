@@ -226,6 +226,7 @@ object Notes : Collection("notes") {
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")               // what Unicode61 splits words on
     fun active(text: String) = byText(where = { "archived" eq false }) {
         for (word in text.split(nonWord)) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
+        weight("title", 2.0)                                      // a match in the title counts twice
     }
 }
 
@@ -234,7 +235,7 @@ db.read {
     Notes.byText("new york", "pizza").list<Note>()             // a phrase and a word
     Notes.byText { "json".word; "categ".prefix }.list<Note>()  // json, and a word starting with categ
     Notes.active(text).list<Note> { limit(20) }
-    Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } }
+    Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } } // the newest of equal rank first
     Notes.titles("vied").count()                               // finds "Oviedo"
 }
 ```
@@ -254,10 +255,13 @@ find nothing. FTS5 can't leave out a group the tokenizer reads as nothing, so th
 letters and digits first, as `active` does above.
 
 A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
-block adds `where`, `select`, `limit` and `offset`; to change documents, use an index or `byId`. Without `orderBy`
-documents come best match first, by FTS5's `bm25` rank with every field weighted the same; an `orderBy` replaces that
-order, and SQLite then sorts the matches. A search never reads the whole collection: SQLite finds the matches in the
-full-text index and reads each of them by rowid, and its condition is checked on those.
+block adds `where`, `select`, `orderBy`, `limit` and `offset`; to change documents, use an index or `byId`. Documents
+always come best match first, by FTS5's `bm25` rank, and an `orderBy` orders those of equal rank, such as
+`orderBy { "id".desc }` for the newest first; SQLite then sorts the matches, where without one FTS5 hands them over in
+rank order. Every field weighs the same, unless the block of terms gives one a weight: with `weight("title", 2.0)` a
+match in `title` counts twice as much as one in a field without a weight. A search never reads the whole collection:
+SQLite finds the matches in the full-text index and reads each of them by rowid, and its condition is checked on
+those.
 
 Only the named fields are indexed. A field that holds an array or an object is indexed as its JSON text, so each
 string in `"tags"` is a word, and a number or a boolean as its text. The tokenizer decides what a word is:

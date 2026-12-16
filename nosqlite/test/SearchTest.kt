@@ -135,13 +135,36 @@ internal class SearchTest {
     }
 
     @Test
-    fun `orderBy replaces the best match order`() = runTest {
-        val db = database()
+    fun `orderBy orders the matches of equal rank`() = runTest {
+        val db = NoSqlite { +Notes }
+        val notes = (1..3).map { Note(uuid("tie $it"), "Tie", "sqlite", day = it) }
+        val best = Note(uuid("best"), "SQLite", "sqlite", day = 0)
+        db.write { Notes.insert(notes + best) }
 
         assertEquals(
-            listOf("Draft about sqlite", "Kotlin", "SQLite"),
-            db.titles(Notes.byText("sqlite")) { orderBy { "day".desc } },
+            listOf(0, 3, 2, 1),
+            db.read<List<Int>> { Notes.byText("sqlite").list<Note> { orderBy { "day".desc } }.map { it.day } },
         )
+        assertEquals(
+            listOf(0, 1, 2, 3),
+            db.read<List<Int>> { Notes.byText("sqlite").list<Note> { orderBy { "day".asc } }.map { it.day } },
+        )
+    }
+
+    @Test
+    fun `a field weight ranks its matches higher`() = runTest {
+        val db = NoSqlite { +Notes }
+        val inTitle = Note(uuid("title"), "Oviedo", "a city")
+        val inBody = Note(uuid("body"), "Asturias", "oviedo")
+        db.write { Notes.insert(listOf(inTitle, inBody)) }
+
+        assertEquals(listOf("Asturias", "Oviedo"), db.titles(Notes.byText { "oviedo".word; weight("body", 3.0) }))
+        assertEquals(listOf("Oviedo", "Asturias"), db.titles(Notes.byText { "oviedo".word; weight("title", 3.0) }))
+    }
+
+    @Test
+    fun `a weight names one of the index fields`() {
+        assertFails { Notes.byText { "oviedo".word; weight("titel", 2.0) } }
     }
 
     @Test
@@ -247,13 +270,15 @@ internal class SearchTest {
             val ranked = Notes.active("sqlite").explain()
             val ordered = Notes.byText("sqlite").explain { orderBy { "day".desc } }
             val counted = Notes.byText("sqlite").explain { where { "day" gt 1 } }
+            val weighted = Notes.byText { "sqlite".word; weight("title", 2.0) }.explain()
 
-            for (plan in listOf(ranked, ordered, counted)) {
+            for (plan in listOf(ranked, ordered, counted, weighted)) {
                 assertFalse(plan.scansTable, "$plan")
                 assertTrue(plan.steps.any { it.startsWith("SCAN ") && "VIRTUAL TABLE" in it }, "$plan")
             }
             assertEquals(emptyList(), ranked.sortedKeys)
-            assertEquals(listOf("day"), ordered.sortedKeys)
+            assertEquals(emptyList(), weighted.sortedKeys)
+            assertEquals(listOf("rank", "day"), ordered.sortedKeys)
         }
     }
 
@@ -315,6 +340,10 @@ internal class SearchTest {
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"a\" \"b\"* AND (\"c\" OR (\"d\"))",
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
+        )
+        assertEquals(
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2.0",
+            Notes.byText { "a".word; weight("title", 2.0) }.toString(),
         )
     }
 }
