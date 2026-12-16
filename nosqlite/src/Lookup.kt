@@ -177,10 +177,10 @@ public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBloc
  * index's key, the rank, orders the documents found, [query]'s `orderBy` those of equal rank.
  */
 internal fun Lookup.Search.withMatches(query: Query): SearchQuery = SearchQuery(
-    index,
-    terms,
-    weights,
-    query.copy(condition = combine(condition, query.condition), orderBy = index.keys + query.orderBy),
+    index = index,
+    terms = terms,
+    weights = weights,
+    query = query.copy(condition = combine(condition, query.condition), orderBy = index.keys + query.orderBy),
 )
 
 internal fun idCondition(value: Uuid): Where =

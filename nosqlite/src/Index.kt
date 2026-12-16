@@ -108,7 +108,7 @@ public sealed class Index(
          * ```
          */
         public operator fun invoke(word: String, vararg words: String, where: Condition = {}): Lookup.Search =
-            Lookup.Search(this, whereOrNull(where), (listOf(word) + words).map(Term::Word))
+            Lookup.Search(index = this, where = whereOrNull(where), terms = (listOf(word) + words).map(Term::Word))
 
         /**
          * The documents whose indexed fields hold every one of the [terms] written in its block, that also match
@@ -124,7 +124,7 @@ public sealed class Index(
          */
         public operator fun invoke(where: Condition = {}, terms: SearchScope.() -> Unit): Lookup.Search {
             val scope = SearchScope().apply(terms)
-            return Lookup.Search(this, whereOrNull(where), scope.terms, scope.weights)
+            return Lookup.Search(index = this, where = whereOrNull(where), terms = scope.terms, weights = scope.weights)
         }
     }
 }
