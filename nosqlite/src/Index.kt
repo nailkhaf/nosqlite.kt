@@ -4,7 +4,7 @@ import kotlin.uuid.Uuid
 
 /**
  * An SQLite index on a [Collection]: a declared index over document fields ([Many]), a declared full-text index
- * ([Fts]), or the built-in unique index on every document's `id` ([Id]). Declared indexes are synced when the
+ * ([Search]), or the built-in unique index on every document's `id` ([Id]). Declared indexes are synced when the
  * database opens; each one's name is `nsq_idx_<collection>_<hash>`, so a changed index is dropped and created again
  * and a removed one dropped.
  */
@@ -71,15 +71,16 @@ public sealed class Index(
     }
 
     /**
-     * A full-text index over [fields], declared with `fts(...)`: an FTS5 table that holds only the index, keyed by
-     * each document's rowid, with no copy of the text. Triggers stored in the file keep it in sync with every write,
-     * and it is named like a declared index, so a changed one is dropped and built again when the database opens.
+     * A full-text index over [fields], declared with `search(...)`; calling it with words returns a [Lookup.Search]. It
+     * is an FTS5 table that holds only the index, keyed by each document's rowid, with no copy of the text. Triggers
+     * stored in the file keep it in sync with every write, and it is named like a declared index, so a changed one is
+     * dropped and built again when the database opens.
      */
-    public class Fts internal constructor(
+    public class Search internal constructor(
         collection: Collection,
         internal val fields: List<Path>,
         internal val tokenizer: Tokenizer,
-    ) : Index(collection, keys = emptyList(), where = null) {
+    ) : Index(collection, keys = listOf(Order(Rank, descending = false)), where = null) {
         /** The FTS5 table's columns, `c0`, `c1`, …, one per field in order: field names can be FTS5 keywords. */
         internal val columns: List<String> = fields.indices.map { "c$it" }
 
@@ -91,12 +92,28 @@ public sealed class Index(
         override val name: String =
             indexName(collection.name, fnv1a64(fields.joinToString(", ") { it.sql } + " " + definition))
 
-        override fun toString(): String = "fts ${collection.name}(${fields.joinToString(", ")}) ${tokenizer.name}"
+        override fun toString(): String = "search ${collection.name}(${fields.joinToString(", ")}) ${tokenizer.name}"
+
+        /**
+         * The documents whose indexed fields hold every one of [words], in any field and any order, that also match
+         * [where], as a [Lookup.Search]; reads without `orderBy` come best match first. Each entry is quoted, so any
+         * text is safe to pass, and one with several words is a phrase: `byText("new york", "pizza")` finds the two
+         * words side by side, and `pizza` anywhere. Each entry matches as the [tokenizer] reads it, whole words for
+         * [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. No words match nothing. Where the words come from
+         * is the caller's choice, such as `*text.split(" ").toTypedArray()`. Declare a function next to the index for
+         * each way it is meant to be used:
+         * ```
+         * val byText = search("title", "body")
+         * fun active(vararg words: String) = byText(*words) { "archived" eq false }
+         * ```
+         */
+        public operator fun invoke(vararg words: String, where: Condition = {}): Lookup.Search =
+            Lookup.Search(this, whereOrNull(where), words.asList())
     }
 }
 
 /**
- * How an [Index.Fts] splits text into the terms it indexes and searches, one of SQLite's FTS5 tokenizers. Each
+ * How an [Index.Search] splits text into the terms it indexes and searches, one of SQLite's FTS5 tokenizers. Each
  * ignores case.
  */
 public enum class Tokenizer(internal val sql: String) {
@@ -111,7 +128,8 @@ public enum class Tokenizer(internal val sql: String) {
 
     /**
      * Any run of three characters or more inside a word, accents ignored: `vied` finds `Oviedo`. Fits search as you
-     * type and text without spaces; its index is several times larger, and one or two characters find nothing.
+     * type and text without spaces; its index is several times larger. A word of one or two characters finds nothing
+     * on its own and is ignored next to longer words.
      */
     Trigram("trigram remove_diacritics 1"),
 }

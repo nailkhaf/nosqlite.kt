@@ -6,7 +6,8 @@ import kotlinx.serialization.serializer
 import kotlin.uuid.Uuid
 
 /**
- * Documents addressed in one collection: through an index and a condition, [Many], or by id, [Id].
+ * Documents addressed in one collection: through an index and a condition, [Many], through a full-text index and
+ * words, [Search], or by id, [Id].
  * ```
  * Users.byId(ada).get<User>()
  * Users.byAge { "age" eq 36 }.list<User> { orderBy { "name.last".asc } }
@@ -33,6 +34,21 @@ public sealed class Lookup(internal val collection: Collection) {
             val base = if (where == null) "$index" else "$index: $where"
             return if (reversed) "$base reversed" else base
         }
+    }
+
+    /**
+     * The documents of a full-text index that hold every one of [words] and match a condition, made by calling the
+     * index. A search is only read: reads without `orderBy` come best match first.
+     */
+    public class Search internal constructor(
+        internal val index: Index.Search,
+        internal val where: Where?,
+        internal val words: List<String>,
+    ) : Lookup(index.collection) {
+        override val condition: Where? = where
+
+        override fun toString(): String =
+            "$index: ${listOfNotNull(words.searchQuery.value, where).joinToString(" and ")}"
     }
 
     /** The document whose id is [value]; there is at most one. Its `id` field stores [Uuid.toString]. */
@@ -122,6 +138,45 @@ public suspend fun <T> Lookup.Many.update(serializer: KSerializer<T>, value: T, 
 /** Deletes the documents found, every indexed document for an empty block; the result is how many were deleted. */
 context(_: WriteScope)
 public suspend fun Lookup.Many.delete(): Int = collection.delete(condition)
+
+/** The documents found that [query] selects, as [T], best match first without `orderBy`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBlock = {}): List<T> =
+    list(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Lookup.Search.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
+    collection.list(serializer, Queries.searchSql(index, words, withMatches(query(query))))
+
+/** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Lookup.Search.firstOrNull(noinline query: QueryBlock = {}): T? =
+    firstOrNull(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
+    collection.list(serializer, Queries.searchSql(index, words, withMatches(firstQuery(query)))).firstOrNull()
+
+/** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
+context(_: ReadScope)
+public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = {}): Flow<T> =
+    stream(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
+    collection.stream(serializer, Queries.searchSql(index, words, withMatches(query(query))))
+
+/**
+ * [query] with this search's condition as well, for [Queries.searchSql]. Without `orderBy` the index's key, the rank,
+ * orders the documents found.
+ */
+internal fun Lookup.Search.withMatches(query: Query): Query = query.copy(
+    condition = combine(condition, query.condition),
+    orderBy = query.orderBy.ifEmpty { index.keys },
+)
 
 internal fun idCondition(value: Uuid): Where =
     Where.Compare(Path(ID), Comparison.Eq, SqlValue.Text(value.toString()))

@@ -65,12 +65,13 @@ internal object Queries {
      * Every full-text index's table, by the collection table its insert trigger is on. FTS5's own shadow tables are
      * plain tables, so they are left out.
      */
-    val managedFts: Statement<Unit, Map<String, Set<String>>> = Statement(
+    val managedSearchIndexes: Statement<Unit, Map<String, Set<String>>> = Statement(
         sql = """
-            SELECT inserts.tbl_name, fts.name
-            FROM sqlite_schema AS fts
-            JOIN sqlite_schema AS inserts ON inserts.type = 'trigger' AND inserts.name = fts.name || '_insert'
-            WHERE fts.type = 'table' AND fts.name GLOB '$INDEX_PREFIX*' AND fts.sql LIKE 'CREATE VIRTUAL TABLE%'
+            SELECT inserts.tbl_name, search.name
+            FROM sqlite_schema AS search
+            JOIN sqlite_schema AS inserts ON inserts.type = 'trigger' AND inserts.name = search.name || '_insert'
+            WHERE search.type = 'table' AND search.name GLOB '$INDEX_PREFIX*'
+                AND search.sql LIKE 'CREATE VIRTUAL TABLE%'
         """.trimIndent(),
         encode = {},
         decode = byTable,
@@ -84,19 +85,19 @@ internal object Queries {
      * and an insert: an upsert's `ON CONFLICT` overrides the conflict clause of a statement in a trigger it fires, so
      * an `INSERT OR REPLACE` there would add the new terms beside the old ones.
      */
-    fun createFts(index: Index.Fts): List<Command<Unit>> {
-        val fts = identifier(index.name)
+    fun createSearchIndex(index: Index.Search): List<Command<Unit>> {
+        val search = identifier(index.name)
         val table = table(index.collection.name)
         val columns = index.columns.joinToString(", ")
         fun values(row: String) = index.fields.joinToString(", ") { "$row.${it.sql}" }
         val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
         return listOf(
-            command("CREATE VIRTUAL TABLE $fts USING ${index.definition};"),
+            command("CREATE VIRTUAL TABLE $search USING ${index.definition};"),
             command("""
             CREATE TRIGGER main.${identifier("${index.name}_insert")}
             AFTER INSERT ON $table
             BEGIN
-                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+                INSERT INTO $search (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
             END;
             """.trimIndent()),
             command("""
@@ -104,43 +105,61 @@ internal object Queries {
             AFTER UPDATE ON $table
             WHEN $changed
             BEGIN
-                DELETE FROM $fts WHERE rowid = OLD.rowid;
-                INSERT INTO $fts (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
+                DELETE FROM $search WHERE rowid = OLD.rowid;
+                INSERT INTO $search (rowid, $columns) VALUES (NEW.rowid, ${values("NEW")});
             END;
             """.trimIndent()),
             command("""
             CREATE TRIGGER main.${identifier("${index.name}_delete")}
             AFTER DELETE ON $table
             BEGIN
-                DELETE FROM $fts WHERE rowid = OLD.rowid;
+                DELETE FROM $search WHERE rowid = OLD.rowid;
             END;
             """.trimIndent()),
             command(
-                "INSERT INTO $fts (rowid, $columns) " +
+                "INSERT INTO $search (rowid, $columns) " +
                     "SELECT rowid, ${index.fields.joinToString(", ") { it.sql }} FROM $table;",
             ),
         )
     }
 
     /** Drops the full-text index table [name], its shadow tables with it, and its triggers. */
-    fun dropFts(name: String): List<Command<Unit>> =
+    fun dropSearchIndex(name: String): List<Command<Unit>> =
         listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
             command("DROP TABLE ${identifier(name)};")
 
-    fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
-        selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
+    fun <T> select(collection: String, serializer: KSerializer<T>, select: Fragment): Statement<Unit, List<T>> =
+        select.statement(rows { decode(collection, serializer, this) })
 
-    fun selectSql(collection: String, query: Query): Fragment {
+    fun selectSql(collection: String, query: Query): Fragment =
+        Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page(query)
+
+    /**
+     * The documents of [index] that hold every one of [words] and that [query] selects, joined with their [Rank], so
+     * the read can order by it: SQLite walks the matches and seeks each document by rowid.
+     */
+    fun searchSql(index: Index.Search, words: List<String>, query: Query): Fragment {
+        val search = identifier(index.name)
+        val table = table(index.collection.name)
+        val hits = Fragment(
+            "SELECT ${document(query.fields)} FROM $table " +
+                "JOIN (SELECT rowid AS hit, rank FROM $search WHERE $search MATCH ?) ON $table.rowid = hit",
+            listOf(words.searchQuery),
+        )
+        return hits + where(query.condition) + page(query)
+    }
+
+    /** [query]'s `ORDER BY`, `LIMIT` and `OFFSET`, ending the statement. */
+    private fun page(query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
             .takeIf { it.isNotEmpty() }
             ?.joinToString(", ", prefix = " ORDER BY ") { it.sql }
             .orEmpty()
-        val page = Fragment(
+        return Fragment(
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
         )
-        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page
     }
 
     /**
@@ -331,6 +350,19 @@ internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}
 
 private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
+
+/** These words as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
+internal val List<String>.searchQuery: SqlValue.Text
+    // An empty phrase matches nothing, where an empty query would be a syntax error.
+    get() = SqlValue.Text(joinToString(" ", transform = ::phrase).ifEmpty { "\"\"" })
+
+/**
+ * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip replaces a surrogate
+ * without a pair (`?` on the JVM, U+FFFD on Native): SQLite would read either together with the closing quote, and
+ * what follows as syntax.
+ */
+private fun phrase(word: String): String =
+    "\"" + word.encodeToByteArray().decodeToString().replace('\u0000', ' ').replace("\"", "\"\"") + "\""
 
 /** Rows of a table name and an object name, grouped by table. */
 private val byTable: SQLiteStatement.() -> Map<String, Set<String>> = {

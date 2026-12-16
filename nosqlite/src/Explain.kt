@@ -61,9 +61,21 @@ context(_: ReadScope)
 public suspend fun Lookup.Many.explain(query: QueryBlock = {}): QueryPlan =
     collection.explain(withCondition(query(query)))
 
+/** The plan of the read `list` would run on the documents found for [query]; no document is read. */
 context(_: ReadScope)
-internal suspend fun Collection.explain(query: Query): QueryPlan {
+public suspend fun Lookup.Search.explain(query: QueryBlock = {}): QueryPlan {
+    val found = withMatches(query(query))
+    return collection.explain(Queries.searchSql(index, words, found), found.orderBy)
+}
+
+context(_: ReadScope)
+internal suspend fun Collection.explain(query: Query): QueryPlan =
+    explain(Queries.selectSql(name, query), query.orderBy)
+
+/** The plan of [select], a `SELECT` of this collection's documents ordered by [orderBy]. */
+context(_: ReadScope)
+internal suspend fun Collection.explain(select: Fragment, orderBy: List<Order>): QueryPlan {
     // EXPLAIN QUERY PLAN rows are (id, parent, notused, detail).
-    val explain = (Fragment("EXPLAIN QUERY PLAN ") + Queries.selectSql(name, query)).statement(rows { getText(3) })
-    return QueryPlan(withConnection { explain.execute() }, tableName(name), query.orderBy)
+    val explain = (Fragment("EXPLAIN QUERY PLAN ") + select).statement(rows { getText(3) })
+    return QueryPlan(withConnection { explain.execute() }, tableName(name), orderBy)
 }

@@ -19,19 +19,21 @@ context(_: ReadScope)
 public fun <T> Collection.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
     stream(serializer, query(query))
 
+context(_: ReadScope)
+internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Flow<T> =
+    stream(serializer, Queries.selectSql(name, query))
+
+/** The documents [select] reads, as [T], one row at a time: a `SELECT` of this collection's documents. */
 context(scope: ReadScope)
-internal fun <T> Collection.stream(serializer: KSerializer<T>, query: Query): Flow<T> {
-    val select = Queries.selectSql(name, query)
-    return flow {
-        check(scope.isCurrent()) { "A stream can only be collected inside the read or write that made it" }
-        scope.read += name
-        // Connection.statement keeps the statement out of the cache while it is collected, so the collector can run
-        // queries, this one too, and closes it when the collection stops early.
-        mapErrors(name) {
-            scope.connection.statement(select.sql) { statement ->
-                statement.bind(select.params)
-                while (statement.step()) emit(decode(name, serializer, statement))
-            }
+internal fun <T> Collection.stream(serializer: KSerializer<T>, select: Fragment): Flow<T> = flow {
+    check(scope.isCurrent()) { "A stream can only be collected inside the read or write that made it" }
+    scope.read += name
+    // Connection.statement keeps the statement out of the cache while it is collected, so the collector can run
+    // queries, this one too, and closes it when the collection stops early.
+    mapErrors(name) {
+        scope.connection.statement(select.sql) { statement ->
+            statement.bind(select.params)
+            while (statement.step()) emit(decode(name, serializer, statement))
         }
     }
 }
