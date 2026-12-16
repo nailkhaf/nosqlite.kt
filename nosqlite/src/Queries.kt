@@ -92,7 +92,7 @@ internal object Queries {
         val columns = index.columns.joinToString(", ")
         fun values(row: String) = index.fields.joinToString(", ") { "$row.${it.sql}" }
         val changed = index.fields.joinToString(" OR ") { "OLD.${it.sql} IS NOT NEW.${it.sql}" }
-        val text = index.fields.zip(index.columns).joinToString(", ") { (field, column) -> "${field.sql} AS $column" }
+        val text = index.fields.zip(index.columns).joinToString(", ") { [field, column] -> "${field.sql} AS $column" }
         return listOf(
             command("CREATE VIEW IF NOT EXISTS ${identifier(index.view)} AS SELECT rowid AS doc, $text FROM $table;"),
             command("CREATE VIRTUAL TABLE IF NOT EXISTS $search USING ${index.definition};"),
@@ -151,7 +151,7 @@ internal object Queries {
         val marks = search.marks.mapIndexed { i, mark ->
             mark.sql(fts, index.fields.indexOfFirst { it.field == mark.field }) + " AS m$i"
         }
-        val marked = search.marks.withIndex().joinToString("") { (i, mark) -> ", '${mark.field}', m$i" }
+        val marked = search.marks.withIndex().joinToString("") { [i, mark] -> ", '${mark.field}', m$i" }
         val document = if (marks.isEmpty()) {
             document(query.fields)
         } else {
@@ -193,7 +193,7 @@ internal object Queries {
      * document has an object, so a missing parent is left out too. Alternative keys are tried in order.
      */
     private fun List<Field>.selection(parent: String): String {
-        val members = groupBy { it.name }.map { (name, same) ->
+        val members = groupBy { it.name }.map { [name, same] ->
             val whole = same.any { it.fields.isEmpty() }
             val inside = same.flatMap { it.fields }
             val values = (listOf(name) + same.flatMap { it.alternatives }).distinct().map { key ->
@@ -283,7 +283,7 @@ internal object Queries {
             SELECT id, collection, json(before), json(after), timestamp
             FROM ${identifier(PENDING_CHANGES)} ORDER BY rowid LIMIT ? OFFSET ?;
         """.trimIndent(),
-        encode = { (limit, offset) ->
+        encode = { [limit, offset] ->
             bindLong(1, limit.toLong())
             bindLong(2, offset.toLong())
         },
@@ -384,7 +384,7 @@ private fun Mark.sql(search: String, column: Int): Fragment = when (this) {
  */
 internal val List<Term>.searchQuery: SqlValue.Text
     get() {
-        val (groups, words) = partition { it is Term.AnyOf }
+        val [groups, words] = partition { it is Term.AnyOf }
         val parts = listOf(words.joinToString(" ") { it.match }).filter(String::isNotEmpty) + groups.map { it.match }
         return SqlValue.Text(parts.joinToString(" AND ").ifEmpty { EMPTY_PHRASE })
     }
