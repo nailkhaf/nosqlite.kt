@@ -34,7 +34,7 @@ internal class SearchTest {
         val byText = search("title", "body")
         val titles = search("title", tokenizer = Tokenizer.Trigram())
 
-        fun active(vararg words: String) = byText(*words) { "archived" eq false }
+        fun active(word: String) = byText(word) { "archived" eq false }
     }
 
     private val cafe = Note(uuid("cafe"), "Café in Oviedo", "Sidra and cachopo", day = 3)
@@ -109,7 +109,6 @@ internal class SearchTest {
     fun `no words match nothing`() = runTest {
         val db = database()
 
-        assertEquals(emptyList(), db.titles(Notes.byText()))
         assertEquals(emptyList(), db.titles(Notes.byText("")))
         assertEquals(emptyList(), db.titles(Notes.byText(" \t\n")))
     }
@@ -259,10 +258,63 @@ internal class SearchTest {
     }
 
     @Test
+    fun `a word term matches whole words and a prefix term their start`() = runTest {
+        val db = database()
+
+        assertEquals(emptyList(), db.titles(Notes.byText { "multiplat".word }))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.byText { "multiplat".prefix }))
+        assertEquals(listOf("SQLite"), db.titles(Notes.byText { "the json".prefix }))
+        assertEquals(listOf("SQLite"), db.titles(Notes.byText { "jsonb".word; "sql".prefix }))
+    }
+
+    @Test
+    fun `anyOf matches either term and the exact word ranks first`() = runTest {
+        val db = NoSqlite { +Notes }
+        val category = Note(uuid("category"), "Category")
+        val cat = Note(uuid("cat"), "Cat")
+        db.write { Notes.insert(listOf(category, cat, Note(uuid("dog"), "Dog"))) }
+
+        assertEquals(listOf("Cat", "Category"), db.titles(Notes.byText { anyOf { "cat".word; "cat".prefix } }))
+        assertEquals(listOf("Cat"), db.titles(Notes.byText { "c".prefix; anyOf { "dog".word; "cat".word } }))
+    }
+
+    @Test
+    fun `a block takes a condition`() = runTest {
+        val db = database()
+
+        assertEquals(
+            setOf("SQLite", "Kotlin"),
+            db.titles(Notes.byText(where = { "archived" eq false }) { "sqlite".word }).toSet(),
+        )
+    }
+
+    @Test
+    fun `an empty block or anyOf matches nothing`() = runTest {
+        val db = database()
+
+        assertEquals(emptyList(), db.titles(Notes.byText {}))
+        assertEquals(emptyList(), db.titles(Notes.byText { "sqlite".word; anyOf {} }))
+        assertEquals(emptyList(), db.titles(Notes.byText { "".prefix }))
+    }
+
+    @Test
+    fun `a term with no letters is ignored next to words and inside anyOf`() = runTest {
+        val db = database()
+
+        assertEquals(listOf("SQLite"), db.titles(Notes.byText { "-".word; "jsonb".word; "?".prefix }))
+        assertEquals(listOf("SQLite"), db.titles(Notes.byText { "jsonb".word; anyOf { "-".word; "sqlite".word } }))
+        assertEquals(emptyList(), db.titles(Notes.byText { "jsonb".word; anyOf { "-".word } }))
+    }
+
+    @Test
     fun `a search reads as its index and words`() {
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"sqlite\" and data ->> '$.archived' = 0",
             Notes.active("sqlite").toString(),
+        )
+        assertEquals(
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\" \"b\"* AND (\"c\" OR (\"d\"))",
+            Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
         )
     }
 }

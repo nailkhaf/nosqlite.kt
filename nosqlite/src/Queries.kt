@@ -135,16 +135,16 @@ internal object Queries {
         Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page(query)
 
     /**
-     * The documents of [index] that hold every one of [words] and that [query] selects, joined with their [Rank], so
+     * The documents of [index] that hold every one of [terms] and that [query] selects, joined with their [Rank], so
      * the read can order by it: SQLite walks the matches and seeks each document by rowid.
      */
-    fun searchSql(index: Index.Search, words: List<String>, query: Query): Fragment {
+    fun searchSql(index: Index.Search, terms: List<Term>, query: Query): Fragment {
         val search = identifier(index.name)
         val table = table(index.collection.name)
         val hits = Fragment(
             "SELECT ${document(query.fields)} FROM $table " +
                 "JOIN (SELECT rowid AS hit, rank FROM $search WHERE $search MATCH ?) ON $table.rowid = hit",
-            listOf(words.searchQuery),
+            listOf(terms.searchQuery),
         )
         return hits + where(query.condition) + page(query)
     }
@@ -351,10 +351,27 @@ internal fun identifier(name: String): String = "\"${name.replace("\"", "\"\"")}
 private fun where(condition: Where?): Fragment =
     condition?.let { Fragment(" WHERE ") + it.render() } ?: Fragment.EMPTY
 
-/** These words as an FTS5 query: each one quoted, so none is an operator, and all of them must match. */
-internal val List<String>.searchQuery: SqlValue.Text
-    // An empty phrase matches nothing, where an empty query would be a syntax error.
-    get() = SqlValue.Text(joinToString(" ", transform = ::phrase).ifEmpty { "\"\"" })
+/**
+ * These terms as an FTS5 query: each one quoted, so none is an operator, and all of them must match. Words and prefixes
+ * stand side by side, where FTS5 drops one that the tokenizer reads as nothing, such as `!!`; an `anyOf` group needs an
+ * explicit `AND`, which matches nothing when one side is empty.
+ */
+internal val List<Term>.searchQuery: SqlValue.Text
+    get() {
+        val (groups, words) = partition { it is Term.AnyOf }
+        val parts = listOf(words.joinToString(" ") { it.match }).filter(String::isNotEmpty) + groups.map { it.match }
+        return SqlValue.Text(parts.joinToString(" AND ").ifEmpty { EMPTY_PHRASE })
+    }
+
+private val Term.match: String
+    get() = when (this) {
+        is Term.Word -> phrase(text)
+        is Term.Prefix -> phrase(text) + "*"
+        is Term.AnyOf -> "(" + terms.joinToString(" OR ") { it.match }.ifEmpty { EMPTY_PHRASE } + ")"
+    }
+
+// An empty phrase matches nothing, where an empty query or `()` would be a syntax error.
+private const val EMPTY_PHRASE = "\"\""
 
 /**
  * [word] as an FTS5 string, its quotes doubled. U+0000 becomes a space and the UTF-8 round trip replaces a surrogate

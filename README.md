@@ -216,30 +216,42 @@ block to the index when the code compiles, so [check each function's plan](#chec
 ### Full-text indexes
 
 `search("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
-calling it with words searches it:
+calling it with words, or with a block of terms, searches it:
 
 ```kotlin
 object Notes : Collection("notes") {
     val byText = search("title", "body")                          // whole words, case and accents ignored
     val titles = search("title", tokenizer = Tokenizer.Trigram()) // any part of a word, 3 characters or more
 
-    fun active(vararg words: String) = byText(*words) { "archived" eq false }
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")               // what Unicode61 splits words on
+    fun active(text: String) = byText(where = { "archived" eq false }) {
+        for (word in text.split(nonWord)) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
+    }
 }
 
 db.read {
     Notes.byText("sqlite", "json").list<Note>()                // both words, best match first
     Notes.byText("new york", "pizza").list<Note>()             // a phrase and a word
-    Notes.active(*text.split(" ").toTypedArray()).list<Note> { limit(20) }
+    Notes.byText { "json".word; "categ".prefix }.list<Note>()  // json, and a word starting with categ
+    Notes.active(text).list<Note> { limit(20) }
     Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } }
     Notes.titles("vied").count()                               // finds "Oviedo"
 }
 ```
 
 A search finds the documents whose indexed fields hold every one of its words, in any field and any order, that also
-match its optional condition block. The library splits nothing: the caller decides what the words are, for example
-`*text.split(" ").toTypedArray()`. Each entry is quoted, so any text a user typed is safe to pass and operators such as
-`AND` or `*` are plain words; an entry of several words is a phrase, found only with those words side by side and in
-that order. No words find nothing.
+match its optional condition: the block after the words, or `where = { }` before a block of terms. The library splits
+nothing: the caller decides what the words are. Each entry is quoted, so any text a user typed is safe to pass and
+operators such as `AND` or `*` are plain words; an entry of several words is a phrase, found only with those words side
+by side and in that order.
+
+In a block of terms, `"json".word` is a whole word, as words passed directly are, `"categ".prefix` any word starting
+with it, and `anyOf { }` any one of the terms in its block. Every term the block writes must match. A document matching
+more of an `anyOf`'s terms ranks higher, so `anyOf { "cat".word; "cat".prefix }` finds `Cat` and `Category`, `Cat`
+first. A term with no letters or digits, such as `-` (or, in a trigram index, one shorter than three characters), is
+ignored next to other words and inside an `anyOf`, but an `anyOf` left with no terms, an empty block, or only such terms
+find nothing. FTS5 can't leave out a group the tokenizer reads as nothing, so the app splits typed text into words of
+letters and digits first, as `active` does above.
 
 A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
 block adds `where`, `select`, `limit` and `offset`; to change documents, use an index or `byId`. Without `orderBy`
