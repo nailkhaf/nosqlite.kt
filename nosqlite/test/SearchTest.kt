@@ -46,7 +46,7 @@ internal class SearchTest {
         write { Notes.insert(listOf(cafe, sqlite, kotlin, draft)) }
     }
 
-    private suspend fun NoSqlite.titles(lookup: Lookup.Many, query: QueryBlock = {}): List<String> =
+    private suspend fun NoSqlite.titles(lookup: Lookup.Search, query: QueryBlock = {}): List<String> =
         read { lookup.list<Note>(query).map { it.title } }
 
     @Test
@@ -86,7 +86,6 @@ internal class SearchTest {
         assertEquals(emptyList(), db.titles(Notes.byText("sqlite\uD83D", "NOT", "cachopo")))
         assertEquals(listOf("Café in Oviedo"), db.titles(Notes.byText("cachopo\u0000")))
         assertEquals(listOf("SQLite"), db.titles(Notes.byText("\uDC00jsonb\u0000")))
-        assertEquals(0, db.write { Notes.byText("cachopo\uD83D", "OR", "kotlin\uD83D").delete() })
         assertEquals(listOf("Café in Oviedo"), db.titles(Notes.byText("cachopo", "\uD83D\uDE00")))
     }
 
@@ -130,7 +129,7 @@ internal class SearchTest {
 
         db.write {
             Notes.insert(listOf(once, often))
-            Notes.byText("sqlite").update(buildJsonObject { put("rank", 2) })
+            Notes.byId().update(buildJsonObject { put("rank", 2) })
         }
 
         assertEquals(listOf("SQLite sqlite", "Once"), db.titles(Notes.byText("sqlite")) { where { "rank" eq 2 } })
@@ -174,32 +173,14 @@ internal class SearchTest {
     }
 
     @Test
-    fun `count and exists and firstOrNull and stream read the matches`() = runTest {
+    fun `firstOrNull and stream read the matches`() = runTest {
         val db = database()
 
         db.read {
-            assertEquals(3, Notes.byText("sqlite").count())
-            assertEquals(2, Notes.byText("sqlite").count { "archived" eq false })
-            assertTrue(Notes.byText("cachopo").exists())
-            assertFalse(Notes.byText("cachopo").exists { "archived" eq true })
             assertEquals(sqlite, Notes.byText("sqlite").firstOrNull<Note>())
             assertNull(Notes.byText("nothing").firstOrNull<Note>())
             assertEquals(listOf(cafe), Notes.byText("oviedo").stream<Note>().toList())
         }
-    }
-
-    @Test
-    fun `update and delete act on the matches`() = runTest {
-        val db = database()
-
-        val updated = db.write { Notes.active("sqlite").update(buildJsonObject { put("title", "Renamed") }) }
-        val deleted = db.write { Notes.byText("unfinished").delete() }
-
-        assertEquals(2, updated)
-        assertEquals(1, deleted)
-        assertEquals(setOf("Renamed"), db.titles(Notes.byText("renamed")).toSet())
-        assertEquals(2, db.read { Notes.byText("renamed").count() })
-        assertEquals(emptyList(), db.titles(Notes.byText("draft")))
     }
 
     @Test
@@ -238,12 +219,12 @@ internal class SearchTest {
             assertFails {
                 db.write {
                     Notes.insert(noodles)
-                    Notes.byText("cachopo").delete()
+                    Notes.byId(cafe.id).delete()
                     error("rollback")
                 }
             }
-            assertEquals(0, Notes.byText("noodles").count())
-            assertEquals(1, Notes.byText("cachopo").count())
+            assertNull(Notes.byText("noodles").firstOrNull<Note>())
+            assertEquals(cafe, Notes.byText("cachopo").firstOrNull<Note>())
         }
     }
 
@@ -274,27 +255,6 @@ internal class SearchTest {
             }
             assertEquals(emptyList(), ranked.sortedKeys)
             assertEquals(listOf("day"), ordered.sortedKeys)
-        }
-    }
-
-    @Test
-    fun `count and update and delete never scan the collection`() = runTest {
-        val db = database()
-
-        db.read {
-            // They keep to the matches with rowid IN, without the join a read uses for its rank.
-            val lookup = Notes.active("sqlite")
-            for (statement in listOf(
-                Queries.count(Notes.name, lookup.filter()),
-                Queries.update(Notes.name, "{}", merge = true, lookup.filter()),
-                Queries.delete(Notes.name, lookup.filter()),
-            )) {
-                val explain = Statement("EXPLAIN QUERY PLAN ${statement.sql}", statement.encode, rows { getText(3) })
-                val plan = QueryPlan(Notes.withConnection { explain.execute() }, tableName(Notes.name), emptyList())
-
-                assertFalse(plan.scansTable, "$plan")
-                assertTrue(plan.steps.any { it.startsWith("SCAN ") && "VIRTUAL TABLE" in it }, "$plan")
-            }
         }
     }
 

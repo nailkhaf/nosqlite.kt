@@ -61,6 +61,11 @@ context(_: ReadScope)
 public suspend fun Lookup.Many.explain(query: QueryBlock = {}): QueryPlan =
     collection.explain(withCondition(query(query)))
 
+/** The plan of the read `list` would run on the documents found for [query]; no document is read. */
+context(_: ReadScope)
+public suspend fun Lookup.Search.explain(query: QueryBlock = {}): QueryPlan =
+    collection.explain(withMatches(query(query)))
+
 context(_: ReadScope)
 internal suspend fun Collection.explain(query: Query): QueryPlan {
     // EXPLAIN QUERY PLAN rows are (id, parent, notused, detail).

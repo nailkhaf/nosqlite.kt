@@ -18,23 +18,17 @@ import kotlin.uuid.Uuid
 public sealed class Lookup(internal val collection: Collection) {
     internal abstract val condition: Where?
 
-    /** The `WHERE` clause of a count or a write of the documents found that also match [condition]. */
-    internal open fun filter(condition: Where? = null): Fragment = Queries.where(combine(this.condition, condition))
-
     /**
      * The documents of an index that a condition matches, made by calling the index: any number of documents, with
      * an empty block every indexed document. Reads without `orderBy` follow the index's keys.
      */
-    public open class Many internal constructor(
+    public class Many internal constructor(
         internal val index: Index,
         internal val where: Where?,
         internal val reversed: Boolean = false,
     ) : Lookup(index.collection) {
         // A partial index's own condition is part of every lookup, so only the documents it indexes match.
         override val condition: Where? = combine(index.where, where)
-
-        /** What a read of the documents found adds after its `FROM`. */
-        internal open val join: Fragment get() = Fragment.EMPTY
 
         override fun toString(): String {
             val base = if (where == null) "$index" else "$index: $where"
@@ -44,18 +38,14 @@ public sealed class Lookup(internal val collection: Collection) {
 
     /**
      * The documents of a full-text index that hold every one of [words] and match a condition, made by calling the
-     * index. Reads without `orderBy` come best match first.
+     * index. A search is only read: reads without `orderBy` come best match first.
      */
     public class Search internal constructor(
-        private val search: Index.Search,
-        where: Where?,
+        internal val index: Index.Search,
+        internal val where: Where?,
         internal val words: List<String>,
-    ) : Many(search, where) {
-        // Reads join the matches with their rank, to order by it; counts and writes keep to them by rowid.
-        override val join: Fragment get() = Queries.hits(search, words)
-
-        override fun filter(condition: Where?): Fragment =
-            Queries.where(combine(this.condition, condition), Queries.matches(search, words))
+    ) : Lookup(index.collection) {
+        override val condition: Where? = where
 
         override fun toString(): String =
             "$index: ${listOfNotNull(words.searchQuery.value, where).joinToString(" and ")}"
@@ -91,28 +81,24 @@ public suspend fun <T> Lookup.Many.firstOrNull(serializer: KSerializer<T>, query
 
 /**
  * [query] restricted to the documents found, defaulting `orderBy` to the index's keys (or their reverse) when none is
- * set, which for a search is its rank. The leading keys a condition fixes with `eq` are left out: SQLite walks the
- * index in order for the remaining keys, but sorts in a temp B-tree when a fixed key is named in `ORDER BY`.
+ * set. The leading keys a condition fixes with `eq` are left out: SQLite walks the index in order for the remaining
+ * keys, but sorts in a temp B-tree when a fixed key is named in `ORDER BY`.
  */
 internal fun Lookup.Many.withCondition(query: Query): Query {
-    val condition = combine(this.condition, query.condition)
+    val condition = combine(condition, query.condition)
     return query.copy(
         condition = condition,
-        join = join,
         orderBy = query.orderBy.ifEmpty {
             val fixed = condition?.fixedFields().orEmpty()
-            val keys = index.keys.dropWhile { it.path.sql in fixed }
+            val keys = index.keys.dropWhile { it.path.field in fixed }
             if (reversed) keys.map { Order(it.path, descending = !it.descending) } else keys
         },
     )
 }
 
-/**
- * The fields this condition holds to one value, as SQL: those compared with `eq` at its top level or under `and`. As
- * SQL, a document field named `rank` is not a search's [Rank].
- */
+/** The fields this condition holds to one value: those compared with `eq` at its top level or under `and`. */
 private fun Where.fixedFields(): Set<String> = when (this) {
-    is Where.Compare -> if (comparison == Comparison.Eq) setOf(path.sql) else emptySet()
+    is Where.Compare -> if (comparison == Comparison.Eq) setOf(path.field) else emptySet()
     is Where.And -> left.fixedFields() + right.fixedFields()
     else -> emptySet()
 }
@@ -120,12 +106,12 @@ private fun Where.fixedFields(): Set<String> = when (this) {
 /** How many documents are found; with [condition], how many of them match it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.count(condition: Condition? = null): Long =
-    collection.count(filter(condition?.let(::whereOrNull)))
+    collection.count(combine(this.condition, condition?.let(::whereOrNull)))
 
 /** Whether any document is found; with [condition], whether any of them matches it as well. */
 context(_: ReadScope)
 public suspend fun Lookup.Many.exists(condition: Condition? = null): Boolean =
-    collection.exists(filter(condition?.let(::whereOrNull)))
+    collection.exists(combine(this.condition, condition?.let(::whereOrNull)))
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -147,11 +133,51 @@ public suspend inline fun <reified T> Lookup.Many.update(value: T, merge: Boolea
 /** As the reified overload, with an explicit [serializer]. */
 context(_: WriteScope)
 public suspend fun <T> Lookup.Many.update(serializer: KSerializer<T>, value: T, merge: Boolean = true): Int =
-    collection.update(serializer, value, merge, filter())
+    collection.update(serializer, value, merge, condition)
 
 /** Deletes the documents found, every indexed document for an empty block; the result is how many were deleted. */
 context(_: WriteScope)
-public suspend fun Lookup.Many.delete(): Int = collection.delete(filter())
+public suspend fun Lookup.Many.delete(): Int = collection.delete(condition)
+
+/** The documents found that [query] selects, as [T], best match first without `orderBy`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBlock = {}): List<T> =
+    list(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Lookup.Search.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
+    collection.list(serializer, withMatches(query(query)))
+
+/** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
+context(_: ReadScope)
+public suspend inline fun <reified T> Lookup.Search.firstOrNull(noinline query: QueryBlock = {}): T? =
+    firstOrNull(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
+    collection.list(serializer, withMatches(firstQuery(query))).firstOrNull()
+
+/** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
+context(_: ReadScope)
+public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = {}): Flow<T> =
+    stream(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(_: ReadScope)
+public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
+    collection.stream(serializer, withMatches(query(query)))
+
+/**
+ * [query] restricted to the documents found, joined with their rank: SQLite walks the matches and seeks each document
+ * by rowid. Without `orderBy` the index's key, the rank, orders them.
+ */
+internal fun Lookup.Search.withMatches(query: Query): Query = query.copy(
+    condition = combine(condition, query.condition),
+    join = Queries.hits(index, words),
+    orderBy = query.orderBy.ifEmpty { index.keys },
+)
 
 internal fun idCondition(value: Uuid): Where =
     Where.Compare(Path(ID), Comparison.Eq, SqlValue.Text(value.toString()))
@@ -167,7 +193,7 @@ public suspend fun <T> Lookup.Id.get(serializer: KSerializer<T>): T? =
 
 /** Whether a document with this id exists. */
 context(_: ReadScope)
-public suspend fun Lookup.Id.exists(): Boolean = collection.exists(filter())
+public suspend fun Lookup.Id.exists(): Boolean = collection.exists(condition)
 
 /**
  * Updates the document with [value], as `update` does: a merge patch with [merge], the whole document without it, and
@@ -180,8 +206,8 @@ public suspend inline fun <reified T> Lookup.Id.update(value: T, merge: Boolean 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: WriteScope)
 public suspend fun <T> Lookup.Id.update(serializer: KSerializer<T>, value: T, merge: Boolean = true): Boolean =
-    collection.update(serializer, value, merge, filter()) > 0
+    collection.update(serializer, value, merge, condition) > 0
 
 /** Deletes the document; the result is whether there was one. */
 context(_: WriteScope)
-public suspend fun Lookup.Id.delete(): Boolean = collection.delete(filter()) > 0
+public suspend fun Lookup.Id.delete(): Boolean = collection.delete(condition) > 0

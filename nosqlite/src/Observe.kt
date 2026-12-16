@@ -33,6 +33,16 @@ context(db: NoSqlite)
 public fun <T> Lookup.Many.observe(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<List<T>> =
     db.observe { list(serializer, query) }
 
+/** The documents found, now and after every committed write that changed the collection. */
+context(db: NoSqlite)
+public inline fun <reified T> Lookup.Search.observe(noinline query: QueryBlock = {}): Flow<List<T>> =
+    observe(serializer(), query)
+
+/** As the reified overload, with an explicit [serializer]. */
+context(db: NoSqlite)
+public fun <T> Lookup.Search.observe(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<List<T>> =
+    db.observe { list(serializer, query) }
+
 /** The document with this id, `null` while there is none, now and after every committed write to the collection. */
 context(db: NoSqlite)
 public inline fun <reified T> Lookup.Id.observe(): Flow<T?> = observe(serializer<T>())

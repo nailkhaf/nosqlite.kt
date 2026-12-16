@@ -241,8 +241,8 @@ match its optional condition block. The library splits nothing: the caller decid
 `AND` or `*` are plain words; an entry of several words is a phrase, found only with those words side by side and in
 that order. No words find nothing.
 
-A search is a lookup: `list`, `firstOrNull`, `count`, `exists`, `stream`, `observe`, `update`, `delete` and
-`explain` work as for an index, and its query block adds `where`, `select`, `limit` and `offset`. Without `orderBy`
+A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
+block adds `where`, `select`, `limit` and `offset`; to change documents, use an index or `byId`. Without `orderBy`
 documents come best match first, by FTS5's `bm25` rank with every field weighted the same; an `orderBy` replaces that
 order, and SQLite then sorts the matches. A search never reads the whole collection: SQLite finds the matches in the
 full-text index and reads each of them by rowid, and its condition is checked on those.
