@@ -147,13 +147,12 @@ internal object Queries {
         val fts = identifier(index.name)
         val table = table(index.collection.name)
         // Set through `rank MATCH`, FTS5 still hands the matches over in rank order, so SQLite doesn't sort them.
-        val rank = index.fields.joinToString(", ", "bm25(", ")") { "${search.weights[it.field] ?: 1}" }
+        val weights = search.weights.mapKeys { it.key.field }
+        val rank = index.fields.joinToString(", ", "bm25(", ")") { "${weights[it.field] ?: 1}" }
         val marks = search.marks.mapIndexed { i, mark ->
-            mark.sql(fts, index.fields.indexOfFirst { it.field == mark.field }) + " AS m$i"
+            mark.sql(fts, index.fields.indexOfFirst { it.field == mark.field.field }) + " AS m$i"
         }
-        val marked = search.marks.withIndex().joinToString("") { [i, mark] ->
-            ", ${SqlValue.Text(mark.field).literal}, m$i"
-        }
+        val marked = search.marks.withIndex().joinToString("") { [i, mark] -> ", '${mark.field}', m$i" }
         val document = if (marks.isEmpty()) {
             document(query.fields)
         } else {

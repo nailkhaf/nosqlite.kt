@@ -13,12 +13,12 @@ internal sealed class Term {
 }
 
 /** A field a search returns with its matched words marked, built in [SearchScope]. */
-internal sealed class Mark(val field: String) {
+internal sealed class Mark(val field: Path) {
     /** The whole field, each matched word between [start] and [end]. */
-    class Highlight(field: String, val start: String, val end: String) : Mark(field)
+    class Highlight(field: Path, val start: String, val end: String) : Mark(field)
 
     /** About [words] words of the field around its matches, marked as in [Highlight], [cut] where text is left out. */
-    class Snippet(field: String, val start: String, val end: String, val cut: String, val words: Int) : Mark(field)
+    class Snippet(field: Path, val start: String, val end: String, val cut: String, val words: Int) : Mark(field)
 }
 
 /**
@@ -28,7 +28,7 @@ internal sealed class Mark(val field: String) {
 internal class SearchQuery(
     val index: Index.Search,
     val terms: List<Term>,
-    val weights: Map<String, Int>,
+    val weights: Map<Path, Int>,
     val marks: List<Mark>,
     val query: Query,
 )
@@ -49,7 +49,7 @@ internal class SearchQuery(
  */
 @QueryDsl
 public class SearchScope internal constructor() : TermScope() {
-    internal val weights: Map<String, Int>
+    internal val weights: Map<Path, Int>
         field = mutableMapOf()
 
     /**
@@ -59,7 +59,7 @@ public class SearchScope internal constructor() : TermScope() {
      * high. A weight for a field the index doesn't have changes nothing.
      */
     public fun weight(field: String, weight: Int) {
-        weights[field] = weight
+        weights[Path(field)] = weight
     }
 
     internal val marks: List<Mark>
@@ -73,7 +73,7 @@ public class SearchScope internal constructor() : TermScope() {
      * back empty.
      */
     public fun highlight(field: String, start: String, end: String) {
-        marks += Mark.Highlight(field, start, end)
+        marks += Mark.Highlight(field = Path(field), start = start, end = end)
     }
 
     /**
@@ -82,7 +82,7 @@ public class SearchScope internal constructor() : TermScope() {
      * `…two <b>cats</b> and a dog…`. A field without a match gives its start.
      */
     public fun snippet(field: String, start: String, end: String, cut: String = "…", words: Int = 10) {
-        marks += Mark.Snippet(field, start, end, cut, words)
+        marks += Mark.Snippet(field = Path(field), start = start, end = end, cut = cut, words = words)
     }
 }
 

@@ -4,13 +4,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -387,15 +387,12 @@ internal class SearchTest {
         assertEquals(listOf(DayFound(cafe, "")), db.read<List<DayFound>> { search.list<DayFound>() })
     }
 
-    @Serializable
-    data class QuoteFound(val document: Note, @SerialName("it's") val mark: String)
-
     @Test
-    fun `a mark's field name is quoted`() = runTest {
-        val db = database()
-        val search = Notes.byText { "oviedo".word; highlight("it's", "[", "]") }
+    fun `invalid weight and mark fields are rejected`() {
+        val error = assertFailsWith<IllegalArgumentException> { Notes.byText { "a".word; highlight("it's", "[", "]") } }
 
-        assertEquals(listOf(QuoteFound(cafe, "")), db.read<List<QuoteFound>> { search.list<QuoteFound>() })
+        assertEquals("Invalid field 'it's': keys must be identifiers", error.message)
+        assertFailsWith<IllegalArgumentException> { Notes.byText { "a".word; weight("first name", 2) } }
     }
 
     @Test
