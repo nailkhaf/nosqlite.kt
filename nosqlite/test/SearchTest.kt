@@ -10,6 +10,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -164,8 +165,12 @@ internal class SearchTest {
         val inBody = Note(uuid("body"), "Asturias", "oviedo")
         db.write { Notes.insert(listOf(inTitle, inBody)) }
 
-        assertEquals(listOf("Asturias", "Oviedo"), db.titles(Notes.byText { "oviedo".word; weight("body", 3.0) }))
-        assertEquals(listOf("Oviedo", "Asturias"), db.titles(Notes.byText { "oviedo".word; weight("title", 3.0) }))
+        assertEquals(listOf("Asturias", "Oviedo"), db.titles(Notes.byText { "oviedo".word; weight("body", 3) }))
+        assertEquals(listOf("Oviedo", "Asturias"), db.titles(Notes.byText { "oviedo".word; weight("title", 3) }))
+        assertEquals(
+            listOf("Oviedo", "Asturias"),
+            db.titles(Notes.byText { "oviedo".word; weight("title", 10_000_000) }),
+        )
     }
 
     @Test
@@ -271,7 +276,7 @@ internal class SearchTest {
             val ranked = Notes.active("sqlite").explain()
             val ordered = Notes.byText("sqlite").explain { orderBy { "day".desc } }
             val counted = Notes.byText("sqlite").explain { where { "day" gt 1 } }
-            val weighted = Notes.byText { "sqlite".word; weight("title", 2.0) }.explain()
+            val weighted = Notes.byText { "sqlite".word; weight("title", 2) }.explain()
 
             for (plan in listOf(ranked, ordered, counted, weighted)) {
                 assertFalse(plan.scansTable, "$plan")
@@ -383,6 +388,14 @@ internal class SearchTest {
     }
 
     @Test
+    fun `invalid weight and mark fields are rejected`() {
+        val error = assertFailsWith<IllegalArgumentException> { Notes.byText { "a".word; highlight("it's", "[", "]") } }
+
+        assertEquals("Invalid field 'it's': keys must be identifiers", error.message)
+        assertFailsWith<IllegalArgumentException> { Notes.byText { "a".word; weight("first name", 2) } }
+    }
+
+    @Test
     fun `a search reads as its index and words`() {
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"sqlite\" and data ->> '$.archived' = 0",
@@ -393,8 +406,8 @@ internal class SearchTest {
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
         )
         assertEquals(
-            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2.0, marks body",
-            Notes.byText { "a".word; weight("title", 2.0); snippet("body", "[", "]") }.toString(),
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2, marks body",
+            Notes.byText { "a".word; weight("title", 2); snippet("body", "[", "]") }.toString(),
         )
     }
 }

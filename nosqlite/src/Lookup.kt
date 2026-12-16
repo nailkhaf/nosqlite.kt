@@ -45,7 +45,7 @@ public sealed class Lookup(internal val collection: Collection) {
         internal val index: Index.Search,
         internal val where: Where?,
         internal val terms: List<Term>,
-        internal val weights: Map<String, Double> = emptyMap(),
+        internal val weights: Map<Path, Int> = emptyMap(),
         internal val marks: List<Mark> = emptyList(),
     ) : Lookup(index.collection) {
         override val condition: Where? = where
@@ -53,7 +53,7 @@ public sealed class Lookup(internal val collection: Collection) {
         override fun toString(): String = buildString {
             append("$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}")
             if (weights.isNotEmpty()) append(weights.entries.joinToString(", ", ", weights "))
-            if (marks.isNotEmpty()) append(marks.joinToString(", ", ", marks ") { it.field })
+            if (marks.isNotEmpty()) append(marks.joinToString(", ", ", marks ") { it.field.field })
         }
     }
 
