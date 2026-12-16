@@ -461,7 +461,7 @@ internal class WhereTest {
             matching("bob", "cid") { "id" isIn listOf(uuid("bob"), uuid("cid")) },
         )
 
-        for ((condition, ids) in expected) {
+        for ([condition, ids] in expected) {
             assertEquals(ids, db.idsWhere(condition), condition.toString())
         }
     }

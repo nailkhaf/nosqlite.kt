@@ -47,7 +47,7 @@ internal fun <O> Fragment.statement(decode: SQLiteStatement.() -> O): Statement<
     Statement(sql, encode = { bind(params) }, decode = decode)
 
 internal fun SQLiteStatement.bind(params: List<SqlValue>, startIndex: Int = 1) {
-    for ((offset, param) in params.withIndex()) {
+    for ([offset, param] in params.withIndex()) {
         val index = startIndex + offset
         when (param) {
             is SqlValue.Text -> bindText(index, param.value)
