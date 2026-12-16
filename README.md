@@ -236,7 +236,7 @@ db.read {
     Notes.byText { "json".word; "categ".prefix }.list<Note>()  // json, and a word starting with categ
     Notes.active(text).list<Note> { limit(20) }
     Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } } // the newest of equal rank first
-    Notes.titles("vied").count()                               // finds "Oviedo"
+    Notes.titles("vied").list<Note>()                          // finds "Oviedo"
 }
 ```
 
