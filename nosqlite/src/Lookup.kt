@@ -147,7 +147,7 @@ public suspend inline fun <reified T> Lookup.Search.list(noinline query: QueryBl
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.list(serializer: KSerializer<T>, query: QueryBlock = {}): List<T> =
-    collection.list(serializer, withMatches(query(query)))
+    collection.list(serializer, Queries.searchSql(index, words, withMatches(query(query))))
 
 /** The first document found that [query] selects, as [T], or null when there is none. [query] cannot set a `limit`. */
 context(_: ReadScope)
@@ -157,7 +157,7 @@ public suspend inline fun <reified T> Lookup.Search.firstOrNull(noinline query: 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
-    collection.list(serializer, withMatches(firstQuery(query))).firstOrNull()
+    collection.list(serializer, Queries.searchSql(index, words, withMatches(firstQuery(query)))).firstOrNull()
 
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
@@ -167,15 +167,14 @@ public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = 
 /** As the reified overload, with an explicit [serializer]. */
 context(_: ReadScope)
 public fun <T> Lookup.Search.stream(serializer: KSerializer<T>, query: QueryBlock = {}): Flow<T> =
-    collection.stream(serializer, withMatches(query(query)))
+    collection.stream(serializer, Queries.searchSql(index, words, withMatches(query(query))))
 
 /**
- * [query] restricted to the documents found, joined with their rank: SQLite walks the matches and seeks each document
- * by rowid. Without `orderBy` the index's key, the rank, orders them.
+ * [query] with this search's condition as well, for [Queries.searchSql]. Without `orderBy` the index's key, the rank,
+ * orders the documents found.
  */
 internal fun Lookup.Search.withMatches(query: Query): Query = query.copy(
     condition = combine(condition, query.condition),
-    join = Queries.hits(index, words),
     orderBy = query.orderBy.ifEmpty { index.keys },
 )
 

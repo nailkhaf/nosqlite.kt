@@ -132,7 +132,12 @@ public suspend fun <T> Collection.firstOrNull(serializer: KSerializer<T>, query:
 
 context(_: ReadScope)
 internal suspend fun <T> Collection.list(serializer: KSerializer<T>, query: Query): List<T> =
-    withConnection { Queries.select(name, serializer, query).execute() }
+    list(serializer, Queries.selectSql(name, query))
+
+/** The documents [select] reads, as [T]: a `SELECT` of this collection's documents. */
+context(_: ReadScope)
+internal suspend fun <T> Collection.list(serializer: KSerializer<T>, select: Fragment): List<T> =
+    withConnection { Queries.select(name, serializer, select).execute() }
 
 /** How many documents match [condition], or all of them without one. */
 context(_: ReadScope)

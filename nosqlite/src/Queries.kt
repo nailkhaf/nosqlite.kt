@@ -128,33 +128,37 @@ internal object Queries {
         listOf("insert", "update", "delete").map { command("DROP TRIGGER IF EXISTS ${identifier("${name}_$it")};") } +
             command("DROP TABLE ${identifier(name)};")
 
-    fun <T> select(collection: String, serializer: KSerializer<T>, query: Query): Statement<Unit, List<T>> =
-        selectSql(collection, query).statement(rows { decode(collection, serializer, this) })
+    fun <T> select(collection: String, serializer: KSerializer<T>, select: Fragment): Statement<Unit, List<T>> =
+        select.statement(rows { decode(collection, serializer, this) })
 
-    fun selectSql(collection: String, query: Query): Fragment {
+    fun selectSql(collection: String, query: Query): Fragment =
+        Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page(query)
+
+    /**
+     * The documents of [index] that hold every one of [words] and that [query] selects, joined with their [Rank], so
+     * the read can order by it: SQLite walks the matches and seeks each document by rowid.
+     */
+    fun searchSql(index: Index.Search, words: List<String>, query: Query): Fragment {
+        val search = identifier(index.name)
+        val table = table(index.collection.name)
+        val hits = Fragment(
+            "SELECT ${document(query.fields)} FROM $table " +
+                "JOIN (SELECT rowid AS hit, rank FROM $search WHERE $search MATCH ?) ON $table.rowid = hit",
+            listOf(words.searchQuery),
+        )
+        return hits + where(query.condition) + page(query)
+    }
+
+    /** [query]'s `ORDER BY`, `LIMIT` and `OFFSET`, ending the statement. */
+    private fun page(query: Query): Fragment {
         // No implicit rowid: a descending key must be able to walk its index backwards.
         val order = query.orderBy
             .takeIf { it.isNotEmpty() }
             ?.joinToString(", ", prefix = " ORDER BY ") { it.sql }
             .orEmpty()
-        val page = Fragment(
+        return Fragment(
             "$order LIMIT ? OFFSET ?;",
             listOf(SqlValue.Integer(query.limit.toLong()), SqlValue.Integer(query.offset.toLong())),
-        )
-        return Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") +
-            query.join + where(query.condition) + page
-    }
-
-    /**
-     * The documents of [index] that hold every one of [words], joined with their [Rank], so a read can order by it:
-     * SQLite walks the matches and seeks each document by rowid.
-     */
-    fun hits(index: Index.Search, words: List<String>): Fragment {
-        val search = identifier(index.name)
-        val table = table(index.collection.name)
-        return Fragment(
-            " JOIN (SELECT rowid AS hit, rank FROM $search WHERE $search MATCH ?) ON $table.rowid = hit",
-            listOf(words.searchQuery),
         )
     }
 

@@ -38,7 +38,6 @@ internal data class Query(
     val limit: Int,
     val offset: Int,
     val fields: List<Field> = emptyList(),
-    val join: Fragment = Fragment.EMPTY,
 )
 
 /**
