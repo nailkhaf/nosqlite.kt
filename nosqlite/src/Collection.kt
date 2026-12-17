@@ -318,7 +318,8 @@ private val BUSY_CODES = setOf(5, 6)
  * Runs [block], making SQLite's errors typed: a locked database for any statement, and for one about [collection]
  * its missing table, an id that is not a lowercase canonical UUID, a duplicate id and an id change. Only declared
  * collections have a table, so SQLite not knowing this collection's table means it wasn't declared.
- * A unique constraint is a duplicate id. IdTest pins the message text for the bundled driver.
+ * A unique constraint is a duplicate id. The tests that pin the message text for the bundled driver are listed in
+ * CONTRIBUTING.md, under Updating dependencies.
  */
 internal inline fun <R> mapErrors(collection: String? = null, block: () -> R): R = try {
     block()
