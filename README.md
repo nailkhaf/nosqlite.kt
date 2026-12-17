@@ -213,6 +213,14 @@ so SQLite walks the index and never sorts. A lookup finds any number: `list<T> {
 matched, and `stream<T> { }` and `observe<T> { }` stream or observe them, as on a collection. Nothing ties the
 block to the index when the code compiles, so [check each function's plan](#checking-a-query-plan) once.
 
+With `Uuid.generateV7()` ids, `Users.byId().list<User>()` reads in creation order, and `Users.byId(reversed = true)`
+newest first, through the built-in `id` index without sorting. A composite index ending in `id`, such as
+`val byDone = index { "done".asc; "id".desc }`, does the same for its lookups: `Tasks.byDone { }.observe<Task>()` and
+`Tasks.byDone { "done" eq false }.list<Task>()` never sort, and need no `orderBy`. For large lists, prefer keyset
+pagination over `offset`: `Users.byId().list<User> { where { "id" gt lastId }; limit(20) }` seeks directly into the
+`id` index, and `Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.list<User>()` seeks both columns
+of a composite index.
+
 ### Full-text indexes
 
 `search("title", "body")` declares a full-text index on those fields, next to the collection's other indexes, and
@@ -296,29 +304,30 @@ word, so `Tokenizer.Unicode61(tokenChars = "+#")` keeps `C++` and `C#` whole, an
 `RemoveDiacritics.All`, the default, ignores accents, `Single` does too except on letters with more than one, and
 `None` keeps them, so `cafe` no longer finds `Café`. `Trigram(removeDiacritics = false)` keeps accents as well.
 
-Each full-text index is an SQLite FTS5 table that holds only the index, keyed by each document's rowid, and reads the
-text from a view of the indexed fields, `nsq_idx_<collection>_<hash>_text`, only to mark it, so the text is not stored
-twice. Triggers stored in the file keep it current on every insert, update and delete, by any write path,
-`upsert(collection, document)` by name included; an update re-indexes a document only when an indexed field changed.
-Like an index, it is named `nsq_idx_<collection>_` plus a hash of its fields and tokenizer with its options: a new one
-is built from the documents already stored when the database opens, a changed one built again, and a removed one dropped
-with its triggers and its view. `VACUUM` keeps the rowids of a table that has an index, which every collection's table
-has. The default `BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a
-full-text index fails to open with SQLite's `no such module: fts5`.
+Triggers stored in the file keep a full-text index current on every insert, update and delete, by any write path,
+`upsert(collection, document)` by name included; the indexed text is not stored twice. Like an index, it is named
+`nsq_idx_<collection>_` plus a hash of its fields and tokenizer with its options: a new one is built from the documents
+already stored when the database opens, a changed one built again, and a removed one dropped. The default
+`BundledSQLiteDriver` has FTS5; with a driver whose SQLite lacks it, a database that declares a full-text index fails
+to open with SQLite's `no such module: fts5`.
+
+Known issue: when an indexed field holding a number changes only between its integer and real form, such as `5.0` to
+`5`, the full-text index is not updated. It keeps a word the document no longer has, and later searches, updates or
+deletes of that document can fail with `database disk image is malformed` or find another document. Text, booleans,
+arrays and objects are not affected.
 
 ### Ids
 
-Every document needs an `id`: a `kotlin.uuid.Uuid` string, stored as `Uuid.toString()`. A `Uuid` property serializes
-to that string. SQLite checks it on every write. Prefer `Uuid.generateV7()`: v7 ids start with their creation time,
-so sorting or paginating by `id` orders documents by creation time (oldest first with `Users.byId()`, newest first with
-`Users.byId(reversed = true)`). Any UUID works, but `Uuid.random()` (v4) ids sort in no meaningful order.
-`generateV7()` currently needs `@OptIn(ExperimentalUuidApi::class)`. `byId(value)` takes that `Uuid` and addresses the
-one document: `get<T>()` returns it or `null`, `exists()` checks whether it is there without decoding the document, and
-`update(value)` and `delete()` report whether there was one. `observe` on it emits that document, or `null` while
-there is none. `upsert(value)` inserts the document, or updates the one with its id as `update` does.
-`update` and `upsert` take `merge = false` to store the value as the whole document instead of merging it.
-An id never changes: a write that would change it throws `NoSqliteException.ImmutableId`. A missing or non-UUID id
-throws `NoSqliteException.InvalidId`. A second document with the same id throws `NoSqliteException.DuplicateId`.
+Every document needs an `id`: a `kotlin.uuid.Uuid`, stored as the string `Uuid.toString()` that a `Uuid` property
+serializes to. SQLite checks it on every write. A missing or non-UUID id throws `NoSqliteException.InvalidId`, a second
+document with the same id `NoSqliteException.DuplicateId`, and a write that would change an id
+`NoSqliteException.ImmutableId`. Prefer `Uuid.generateV7()`: v7 ids start with their creation time, so sorting or
+paginating by `id` orders documents by creation time. Any UUID works, but `Uuid.random()` (v4) ids sort in no
+meaningful order. `generateV7()` currently needs `@OptIn(ExperimentalUuidApi::class)`.
+
+`byId(value)` addresses one document: `get<T>()` returns it or `null`, `exists()` checks whether it is there without
+decoding it, and `update(value)` and `delete()` write it as [Writes](#writes) describes and report whether there was
+one. `observe` on it emits that document, or `null` while there is none.
 
 ### Writes
 
@@ -327,20 +336,23 @@ Inside `db.write { }`:
 - `insert(value)` adds a document. It must encode to a JSON object whose `id` is `Uuid.toString()`.
   `insert(listOf(a, b))` adds each in order and stops at the first that throws; uncaught, that rolls the write back.
 - `update(value) { condition }` applies the value to every match as a JSON merge patch: its fields replace theirs,
-  a `null` removes one, and fields it doesn't have are kept. `update(value, merge = false) { condition }` stores the
-  value as the whole document of every match instead; the value must carry each match's id, since an id is immutable.
+  a `null` removes one, and fields it doesn't have are kept, in nested objects too.
 - `delete { condition }` deletes every match.
-- `upsert(value)` inserts the document, or updates the one with its id as `update` does, `merge = false` included.
+- `upsert(value)` inserts the document, or updates the one with its id as `update` does.
+
+`update` and `upsert` take `merge = false` to store the value as the whole document instead; with `update` the value
+must carry each match's id, since an id never changes. A merge patch replaces lists and merges maps like any object,
+so it never removes a field the value leaves out: to drop a field removed from the class, a map key or a sealed
+subtype's old fields, write the document with `merge = false`.
 
 To change a few fields without the whole class, pass a `JsonObject` as the patch:
 `Users.byId(adaId).update(buildJsonObject { put("age", 37) })`.
 
 `insert` and `upsert` return nothing. The others return how many documents they touched, and the by-id forms of
 `update` and `delete` return whether there was one. A write commits when its block returns and rolls back when it
-throws; a nested `write` is a savepoint that rolls back alone. A duplicate id throws `NoSqliteException.DuplicateId`,
-and a changed id throws `NoSqliteException.ImmutableId`; caught inside the write, the transaction goes on. When another
-`NoSqlite` or process keeps the same file locked for over 5 seconds, the operation throws `NoSqliteException.Busy` and
-can be retried; one `NoSqlite` per file never hits it.
+throws; a nested `write` is a savepoint that rolls back alone. An [id error](#ids) caught inside the write lets the
+transaction go on. When another `NoSqlite` or process keeps the same file locked for over 5 seconds, the operation
+throws `NoSqliteException.Busy` and can be retried; one `NoSqlite` per file never hits it.
 
 ### Transactions
 
@@ -358,19 +370,14 @@ A collection holds JSON, not a type: every read, lookup and `observe` names the 
 `list(User.serializer())`. Unknown keys are ignored, so a smaller class reads a projection; a document missing a field
 the class requires fails with `NoSqliteException.DecodingFailed`.
 
-`update` and `upsert` apply the value as a JSON merge patch, so the fields it doesn't have are kept, in nested objects
-too. An app can store what a newer backend sent, update it through its own class, and send it back with the fields
-it doesn't know yet:
+Because `update` and `upsert` [merge](#writes), an app can store what a newer backend sent, update it through its own
+class, and send it back with the fields it doesn't know yet:
 
 ```kotlin
 db.write { Users.insert(downloaded) } // a JsonObject with a "plan" field User doesn't have
 db.write { Users.byId(ada.id).update(ada.copy(age = 37)) } // "plan" is still there
 val upload: JsonObject? = db.read { Users.byId(ada.id).get<JsonObject>() }
 ```
-
-A merge patch replaces lists and merges maps like any object, so it never removes a field the value leaves out.
-To drop a field removed from the class, a map key or a sealed subtype's old fields, update the document with
-`merge = false`.
 
 ### Reads and queries
 
@@ -393,6 +400,8 @@ Users.list<User> {
     offset(40)
 }
 ```
+
+#### Conditions
 
 Every condition written in a block applies: they are joined by `and`, in the order written, so a condition can sit
 under an `if`. `or { }` and `and { }` group the conditions written in them, and infix `and`, `or` and `not(...)`
@@ -437,6 +446,8 @@ types `isIn` takes:
 "tags" containsAny listOf("kotlin", "sqlite")  // has any of them; an empty list matches none
 ```
 
+#### Selecting fields
+
 `select("id", "name.last")` reads only those fields of each document, in its shape
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
 still reads the stored document. A selected field that a document doesn't have, or stores as `null`, is left out, so
@@ -458,20 +469,17 @@ It pays off for a small class over large documents; a class that declares most o
 `select`. `select<JsonObject>()` adds no field, so alone it reads the whole document. Any other type without
 properties, such as `String`, a `Map` or a sealed class, fails: name the fields with `select("…")` instead.
 
+#### Ordering and pages
+
 `"age".asc` puts null and missing values first and `"age".desc` puts them last. `"age".asc(nullsFirst = false)` and
 `"age".desc(nullsFirst = true)` move them to the other end, and an index on the field still serves the sort. An
 `index { }` key block keeps the default placement and rejects `nullsFirst`.
 
 Without `orderBy`, a collection read has an unspecified order, and equal sort keys have an unspecified order. Add `id`
-as the last sort key when a stable order matters. With `Uuid.generateV7()`, `Users.byId().list<User>()` reads in
-creation order (and `Users.byId(reversed = true)` newest first) using the built-in `id` index without a temp B-tree,
-and a composite index ending in `id` (such as `val byDone = index { "done".asc; "id".desc }`) makes
-`Tasks.byDone { }.observe<Task>()` and `Tasks.byDone { "done" eq false }.list<Task>()` zero-sort without repeating
-the sort keys.
-For large lists, prefer keyset pagination over `offset`:
-`Users.byId().list<User> { where { "id" gt lastId }; limit(20) }` seeks directly into the `id` index, and
-`Users.byName { "name.last" eq "Lovelace"; "name.first" gt "Ada" }.list<User>()` seeks both columns of a composite
-index.
+as the last sort key when a stable order matters. Reading in an index's order without sorting, and paging by key
+instead of `offset`, are described under [Indexes](#indexes).
+
+#### Streaming
 
 `stream` returns a cold `Flow` that reads one row at a time from an open cursor, so a large result never sits in
 memory, and its collector can run other queries in the same transaction between rows. Flow operators work as usual:
@@ -607,16 +615,18 @@ with(db) {
 ```
 
 Collect it with `collect`, not `collectLatest`, so a new change doesn't cancel an upload halfway; changes recorded
-during the upload are read once it returns. Each row is timestamped with SQLite's clock, in milliseconds.
-`write(untracked = true)` records nothing and does not nest inside another write. `upsert(name, document, merge)` and
-`delete(name, id)` are `upsert` and `delete` addressed by the collection's name, for code that has only the name,
-such as a replicator, usually in an untracked write so they are not recorded. With `merge = false` the document
-replaces the stored one whole, so fields it leaves out are removed and `null` fields are kept.
-A name the schema does not have gets its table, id index, and id trigger, and the schema keeps that name once the
-write commits. `delete` of a collection that has no table does nothing. A typed write or a read whose table does not
-exist still fails with `CollectionNotDeclared`.
-The queue is append-only. A collection that is not tracked records nothing. Rows queued before a collection stopped
-being tracked stay readable until they are removed. The id trigger is created with the table, so the id stays immutable.
+during the upload are read once it returns.
+
+The queue is append-only, and each row is timestamped with SQLite's clock, in milliseconds. A collection that is not
+tracked records nothing. Rows queued before a collection stopped being tracked stay readable until they are removed.
+
+To apply changes from elsewhere without recording them, write in `write(untracked = true)`, which records nothing and
+does not nest inside another write. `upsert(name, document, merge)` and `delete(name, id)` are `upsert` and `delete`
+addressed by the collection's name, for code that has only the name, such as a replicator. With `merge = false` the
+document replaces the stored one whole, so fields it leaves out are removed and `null` fields are kept. A name the
+schema does not have gets its table, id index and id trigger, so its ids stay immutable, and the schema keeps that
+name once the write commits. `delete` of a collection that has no table does nothing. A typed write or a read whose
+table does not exist still fails with `CollectionNotDeclared`.
 
 ## Sample
 
