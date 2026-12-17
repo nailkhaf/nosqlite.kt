@@ -13,6 +13,9 @@ user guide, CONTRIBUTING.md covers build, CI and releasing.
 - Fields are named by their JSON keys (`"age"`, `"name.last"`), never by property references.
 - WAL: one writer and several `query_only` readers; nested savepoints for transactions.
 - Indexes (composite, partial, and every `id`) sync when the database opens. Optional change tracking appends to a queue.
+- `time("field")` marks a field holding an ISO 8601 `Instant` text, so it is indexed, compared and sorted by time.
+- `search("title", "body")` declares a full-text index (an FTS5 table kept current by triggers); a search only reads.
+- `db.observe { }` runs a read block again after each committed write to a collection its last run read.
 
 ## Layout
 
@@ -49,7 +52,13 @@ or host-JVM Android test run). Why is in CONTRIBUTING.md.
 There is no lint or formatter step. Kotlin follows the official
 [coding conventions](https://kotlinlang.org/docs/coding-conventions.html) and
 [idioms](https://kotlinlang.org/docs/idioms.html), plus `.editorconfig` (4 spaces, 120 columns, trailing commas
-allowed). Explicit API mode rejects public declarations without a visibility modifier.
+allowed). Explicit API mode rejects public declarations without a visibility modifier. On top of those:
+
+- Destructure by position with square brackets: `val [first, second] = pair`, `{ [key, value] -> }`.
+- Name the arguments of a call that takes several.
+- DDL in `Queries.kt` uses `IF NOT EXISTS` and `IF EXISTS` everywhere.
+- New code follows the patterns of the code around it, with no special-case branches or errors for one feature.
+- No runtime guards against caller mistakes: document the behavior instead.
 
 ## CI and protections
 
@@ -63,11 +72,13 @@ allowed). Explicit API mode rejects public declarations without a visibility mod
 1. Before anything bigger than a small fix, post a short plan and wait for the maintainer's OK: files touched, approach, how
    the work splits into PRs. Stay inside the approved plan; if it has to change, say so before going further. If you
    cannot wait mid-turn (cloud / async agents), post the plan and stop: do not start the work in the same turn.
-2. You may open PRs. Nothing merges without the maintainer's review. Never merge, approve or post reviews yourself.
-3. Keep PRs small. Update a branch from its base only when GitHub reports a conflict, the base changed under a stack,
-   or the PR is about to merge. Rebasing is allowed: rebase onto the base (or press **Rebase stack** on a GitHub stack,
-   which rebases on the server and signs its commits) and push with `--force-with-lease`, only to your own branches.
-   Merging the base in also works for a single PR, but not for a stack, which needs a linear history.
+2. You may open PRs. Nothing merges without the maintainer's review. Never merge, approve or post reviews yourself,
+   unless the maintainer asks you to merge that PR.
+3. Keep PRs small. Prepare the next PR of a stack only once the one below it has merged. Update a branch from its
+   base only when GitHub reports a conflict, the base changed under a stack, or the PR is about to merge. Rebasing is
+   allowed: rebase onto the base (or press **Rebase stack** on a GitHub stack, which rebases on the server and signs
+   its commits) and push with `--force-with-lease`, only to your own branches. Merging the base in also works for a
+   single PR, but not for a stack, which needs a linear history.
 4. Every commit is signed, merge commits included. Unsigned commits are rejected by branch protection. Prefer the
    environment's configured signing (`commit.gpgsign` / SSH or GPG). If signing is unavailable or fails, stop and ask
    the maintainer — do not push unsigned commits, and do not ask the maintainer to sign your commits for you.
