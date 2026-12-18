@@ -118,21 +118,10 @@ fun App(repository: TaskRepository) {
                         modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
                     )
                 }
-                if (searching && found.isEmpty()) {
-                    NoMatches(shown, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp))
-                }
-                LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
-                    if (searching) {
-                        items(found, key = { it.document.id.toString() }) { item ->
-                            TaskRow(
-                                task = item.document,
-                                title = highlighted(item.title),
-                                onToggle = { scope.launch { repository.toggle(item.document) } },
-                                onDelete = { scope.launch { repository.delete(item.document) } },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                    } else {
+                // Each mode has its own list, so switching drops the old rows at once instead of fading them out
+                // under the new content; rows within a list still animate.
+                when {
+                    !searching -> LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
                         items(tasks, key = { it.id.toString() }) { task ->
                             TaskRow(
                                 task = task,
@@ -150,6 +139,21 @@ fun App(repository: TaskRepository) {
                                     modifier = Modifier.padding(start = 8.dp, bottom = 16.dp).animateItem(),
                                 ) { Text("Clear done") }
                             }
+                        }
+                    }
+                    found.isEmpty() -> NoMatches(
+                        query = shown,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                    )
+                    else -> LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
+                        items(found, key = { it.document.id.toString() }) { item ->
+                            TaskRow(
+                                task = item.document,
+                                title = highlighted(item.title),
+                                onToggle = { scope.launch { repository.toggle(item.document) } },
+                                onDelete = { scope.launch { repository.delete(item.document) } },
+                                modifier = Modifier.animateItem(),
+                            )
                         }
                     }
                 }
