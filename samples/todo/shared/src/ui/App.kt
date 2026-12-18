@@ -63,6 +63,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.nailkhaf.todo.data.MATCH_END
 import io.github.nailkhaf.todo.data.MATCH_START
 import io.github.nailkhaf.todo.data.Task
@@ -87,6 +90,13 @@ fun App(repository: TaskRepository) {
     LaunchedEffect(Unit) {
         snapshotFlow { ime.getBottom(density) > 0 }.collect { open -> if (!open) focusManager.clearFocus() }
     }
+
+    // With the keyboard closed, Back leaves the search: the full list and Clear done come back.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = query.isNotEmpty(),
+        onBackCompleted = { query = "" },
+    )
 
     TodoTheme {
         Scaffold(

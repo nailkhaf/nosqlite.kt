@@ -11,6 +11,7 @@ dependencies:
   - $compose.foundation
   - $compose.material3
   - $compose.ui
+  - $libs.navigationevent.compose
 
 test-dependencies:
   - $libs.kotlinx.coroutines.test
