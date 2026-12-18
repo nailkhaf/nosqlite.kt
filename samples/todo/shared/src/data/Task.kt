@@ -33,12 +33,9 @@ internal object Tasks : Collection("tasks") {
     /** What the default tokenizer, Unicode61, splits words on. */
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")
 
-    /** The words of [text] a search looks for, each the start of a word in a title. */
-    fun words(text: String): List<String> = text.split(nonWord).filter { it.isNotEmpty() }
-
-    /** The tasks with a title word starting with each of [words], best match first, the matched words marked. */
-    fun matching(words: List<String>) = byTitle {
-        for (word in words) word.prefix
+    /** The tasks with a title word starting with each word of [text], best match first, the matched words marked. */
+    fun matching(text: String) = byTitle {
+        for (word in text.split(nonWord)) if (word.isNotEmpty()) word.prefix
         highlight("title", MATCH_START, MATCH_END)
     }
 }

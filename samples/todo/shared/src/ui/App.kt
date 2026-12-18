@@ -70,7 +70,6 @@ import io.github.nailkhaf.todo.data.MATCH_END
 import io.github.nailkhaf.todo.data.MATCH_START
 import io.github.nailkhaf.todo.data.Task
 import io.github.nailkhaf.todo.data.TaskRepository
-import io.github.nailkhaf.todo.data.Tasks
 import kotlinx.coroutines.launch
 
 @Composable
@@ -79,7 +78,7 @@ fun App(repository: TaskRepository) {
     var query by rememberSaveable { mutableStateOf("") }
     // A new search per query; collectAsState shows the previous results until the new ones arrive.
     val found by remember(query) { repository.search(query) }.collectAsState(emptyList())
-    val searching = Tasks.words(query).isNotEmpty()
+    val searching = query.isNotEmpty()
     val scope = rememberCoroutineScope()
 
     // Closing the keyboard, with Back for example, leaves no field focused. snapshotFlow reads the inset, so the

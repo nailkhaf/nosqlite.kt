@@ -22,7 +22,7 @@ class TaskRepository(location: Location) {
      * newest first; each matched word in the title is marked. Text without letters or digits finds nothing.
      */
     fun search(text: String): Flow<List<TaskFound>> = context(db) {
-        Tasks.matching(Tasks.words(text)).observe<TaskFound> {
+        Tasks.matching(text).observe<TaskFound> {
             orderBy {
                 "done".asc
                 "id".desc
