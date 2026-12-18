@@ -633,6 +633,8 @@ table does not exist still fails with `CollectionNotDeclared`.
 [`samples/todo`](samples/todo) is a Compose Multiplatform todo app for Android, iOS and the desktop JVM. The
 `shared` module holds the UI, in plain Compose state, and `data.TaskRepository`, the only code that touches the
 database; `androidApp`, `iosApp` and `jvmApp` each open the database file in their platform's place and show the UI.
+Its search field shows a full-text index at work: `Tasks.byTitle` is `search("title")`, each typed word is a `prefix`
+term, `highlight` marks the matched words, and each keystroke observes a new search, which runs again after each write.
 
 ```sh
 ./kotlin run -m jvmApp

@@ -18,6 +18,19 @@ class TaskRepository(location: Location) {
     /** Open tasks first, newest first within each group. */
     val tasks: Flow<List<Task>> = with(db) { Tasks.openFirst().observe<Task>() }
 
+    /**
+     * The tasks with a title word starting with each word of [text], best match first, then open ones first and
+     * newest first; each matched word in the title is marked. Text without letters or digits finds nothing.
+     */
+    fun search(text: String): Flow<List<TaskFound>> = with(db) {
+        Tasks.matching(Tasks.words(text)).observe<TaskFound> {
+            orderBy {
+                "done".asc
+                "id".desc
+            }
+        }
+    }
+
     // Uuid.generateV7() is still experimental.
     @OptIn(ExperimentalUuidApi::class)
     suspend fun add(title: String) {

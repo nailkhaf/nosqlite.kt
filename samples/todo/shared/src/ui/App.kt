@@ -1,6 +1,9 @@
 package io.github.nailkhaf.todo.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,66 +12,119 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.nailkhaf.todo.data.MATCH_END
+import io.github.nailkhaf.todo.data.MATCH_START
 import io.github.nailkhaf.todo.data.Task
 import io.github.nailkhaf.todo.data.TaskRepository
+import io.github.nailkhaf.todo.data.Tasks
 import kotlinx.coroutines.launch
 
 @Composable
 fun App(repository: TaskRepository) {
     val tasks by repository.tasks.collectAsState(emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    // A new search per query; collectAsState shows the previous results until the new ones arrive.
+    val found by remember(query) { repository.search(query) }.collectAsState(emptyList())
+    val searching = Tasks.words(query).isNotEmpty()
     val scope = rememberCoroutineScope()
 
     TodoTheme {
         Scaffold(
-            bottomBar = {
-                if (tasks.any { it.done }) {
-                    TextButton(
-                        onClick = { scope.launch { repository.clearDone() } },
-                        modifier = Modifier
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .imePadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text("Clear done") }
-                }
-            },
+            bottomBar = { NewTaskBar(onAdd = { title -> scope.launch { repository.add(title) } }) },
         ) { innerPadding ->
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp),
-            ) {
-                NewTaskField(onAdd = { title -> scope.launch { repository.add(title) } })
-                LazyColumn(Modifier.weight(1f)) {
-                    items(tasks, key = { it.id.toString() }) { task ->
-                        TaskRow(
-                            task = task,
-                            onToggle = { scope.launch { repository.toggle(task) } },
-                            onDelete = { scope.launch { repository.delete(task) } },
-                            modifier = Modifier.animateItem(),
-                        )
+            Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp),
+                )
+                if (searching && found.isNotEmpty()) {
+                    Text(
+                        text = "${if (found.size == 1) "1 match" else "${found.size} matches"}, best match first",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
+                    )
+                }
+                if (searching && found.isEmpty()) {
+                    NoMatches(query, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp))
+                }
+                LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
+                    if (searching) {
+                        items(found, key = { it.document.id.toString() }) { item ->
+                            TaskRow(
+                                task = item.document,
+                                title = highlighted(item.title),
+                                onToggle = { scope.launch { repository.toggle(item.document) } },
+                                onDelete = { scope.launch { repository.delete(item.document) } },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    } else {
+                        items(tasks, key = { it.id.toString() }) { task ->
+                            TaskRow(
+                                task = task,
+                                title = AnnotatedString(task.title),
+                                onToggle = { scope.launch { repository.toggle(task) } },
+                                onDelete = { scope.launch { repository.delete(task) } },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                        // Clear done deletes every done task, so it shows only while every task is listed.
+                        if (tasks.any { it.done }) {
+                            item(key = "clear done") {
+                                TextButton(
+                                    onClick = { scope.launch { repository.clearDone() } },
+                                    modifier = Modifier.padding(start = 8.dp, bottom = 16.dp).animateItem(),
+                                ) { Text("Clear done") }
+                            }
+                        }
                     }
                 }
             }
@@ -76,37 +132,165 @@ fun App(repository: TaskRepository) {
     }
 }
 
+/** [title] with the words between [MATCH_START] and [MATCH_END] in bold on the primary container color. */
 @Composable
-private fun NewTaskField(onAdd: (String) -> Unit) {
-    var title by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            placeholder = { Text("New task") },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-        )
-        Button(
-            onClick = {
-                onAdd(title.text.trim())
-                title = TextFieldValue()
-            },
-            enabled = title.text.isNotBlank(),
-        ) { Text("Add") }
+private fun highlighted(title: String): AnnotatedString {
+    val colors = MaterialTheme.colorScheme
+    val match = SpanStyle(
+        fontWeight = FontWeight.Bold,
+        color = colors.onPrimaryContainer,
+        background = colors.primaryContainer,
+    )
+    return buildAnnotatedString {
+        // The marks come in pairs, so every second part is a matched word.
+        for ([index, part] in title.split(MATCH_START, MATCH_END).withIndex()) {
+            if (index % 2 == 1) withStyle(match) { append(part) } else append(part)
+        }
     }
 }
 
 @Composable
-private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = task.done, onCheckedChange = { onToggle() })
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text("Search tasks") },
+        leadingIcon = { SearchIcon(iconColor) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) { ClearIcon(iconColor) }
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun NoMatches(query: String, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+    ) {
+        SearchIcon(MaterialTheme.colorScheme.outline, size = 40.dp)
         Text(
-            text = task.title,
-            textDecoration = if (task.done) TextDecoration.LineThrough else null,
-            modifier = Modifier.weight(1f),
+            text = "No tasks match “${query.trim()}”",
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
         )
-        TextButton(onClick = onDelete) { Text("Delete") }
+        Text(
+            text = "Each word must start a word in a task's title.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
+}
+
+@Composable
+private fun NewTaskBar(onAdd: (String) -> Unit) {
+    var title by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars).imePadding()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = { Text("New task") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        onAdd(title.text.trim())
+                        title = TextFieldValue()
+                    },
+                    enabled = title.text.isNotBlank(),
+                ) { Text("Add") }
+            }
+        }
+    }
+}
+
+/** A task with a checkbox; swiping it away either way deletes it. */
+@Composable
+private fun TaskRow(
+    task: Task,
+    title: AnnotatedString,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state = rememberSwipeToDismissBoxState()
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            Box(
+                contentAlignment = when (state.dismissDirection) {
+                    SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                    else -> Alignment.CenterEnd
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 24.dp),
+            ) { Text("Delete", color = MaterialTheme.colorScheme.onErrorContainer) }
+        },
+        onDismiss = { onDelete() },
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(start = 4.dp, end = 16.dp),
+        ) {
+            Checkbox(checked = task.done, onCheckedChange = { onToggle() })
+            Text(
+                text = title,
+                textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchIcon(color: Color, size: Dp = 24.dp) = LineIcon(size) {
+    drawCircle(color = color, radius = 6.5f, center = Offset(10.5f, 10.5f), style = Stroke(width = 2f))
+    drawLine(
+        color = color,
+        start = Offset(15.5f, 15.5f),
+        end = Offset(20f, 20f),
+        strokeWidth = 2f,
+        cap = StrokeCap.Round,
+    )
+}
+
+@Composable
+private fun ClearIcon(color: Color) = LineIcon(24.dp) {
+    drawLine(color = color, start = Offset(6f, 6f), end = Offset(18f, 18f), strokeWidth = 2f, cap = StrokeCap.Round)
+    drawLine(color = color, start = Offset(18f, 6f), end = Offset(6f, 18f), strokeWidth = 2f, cap = StrokeCap.Round)
+}
+
+/** A line icon drawn on a 24 by 24 grid, scaled to [size]: the sample has no icon library. */
+@Composable
+private fun LineIcon(size: Dp, draw: DrawScope.() -> Unit) = Canvas(Modifier.size(size)) {
+    scale(scale = this.size.width / 24f, pivot = Offset.Zero) { draw() }
 }
