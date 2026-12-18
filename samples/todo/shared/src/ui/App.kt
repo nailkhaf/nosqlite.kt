@@ -70,15 +70,18 @@ import io.github.nailkhaf.todo.data.MATCH_END
 import io.github.nailkhaf.todo.data.MATCH_START
 import io.github.nailkhaf.todo.data.Task
 import io.github.nailkhaf.todo.data.TaskRepository
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
 fun App(repository: TaskRepository) {
     val tasks by repository.tasks.collectAsState(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
-    // A new search per query; collectAsState shows the previous results until the new ones arrive.
-    val found by remember(query) { repository.search(query) }.collectAsState(emptyList())
-    val searching = query.isNotEmpty()
+    // A new search per query, its results paired with their query. collectAsState keeps the previous pair until the
+    // new one arrives, so the screen shows what was found for `shown`, never an empty search still running.
+    val search by remember(query) { repository.search(query).map { query to it } }.collectAsState("" to emptyList())
+    val [shown, found] = search
+    val searching = shown.isNotEmpty()
     val scope = rememberCoroutineScope()
 
     // Closing the keyboard, with Back for example, leaves no field focused. snapshotFlow reads the inset, so the
@@ -116,7 +119,7 @@ fun App(repository: TaskRepository) {
                     )
                 }
                 if (searching && found.isEmpty()) {
-                    NoMatches(query, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp))
+                    NoMatches(shown, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp))
                 }
                 LazyColumn(Modifier.weight(1f).padding(top = 4.dp)) {
                     if (searching) {
