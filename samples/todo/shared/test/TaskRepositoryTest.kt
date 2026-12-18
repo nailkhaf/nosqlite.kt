@@ -11,6 +11,10 @@ class TaskRepositoryTest {
 
     private suspend fun titles(): List<Pair<String, Boolean>> = repository.tasks.first().map { it.title to it.done }
 
+    /** The marked titles [text] finds, in order, with the marks written as `[` and `]`. */
+    private suspend fun found(text: String): List<String> =
+        repository.search(text).first().map { it.title.replace(MATCH_START, "[").replace(MATCH_END, "]") }
+
     @Test
     fun `added tasks are listed newest first`() = runTest {
         repository.add("milk")
@@ -59,5 +63,37 @@ class TaskRepositoryTest {
         repository.clearDone()
 
         assertEquals(listOf("tea" to false), titles())
+    }
+
+    @Test
+    fun `search finds titles with a word starting with each typed word and marks the words`() = runTest {
+        for (title in listOf("Buy milk", "Pick up Milka chocolate", "Call the plumber")) repository.add(title)
+
+        // Buy milk is shorter, so its match ranks higher.
+        assertEquals(listOf("Buy [milk]", "Pick up [Milka] chocolate"), found("mil"))
+        assertEquals(listOf("[Pick] up Milka [chocolate]"), found("choc, pi"))
+        assertEquals(emptyList(), found("milk plumber"))
+    }
+
+    @Test
+    fun `search ignores case and accents`() = runTest {
+        repository.add("Book flight to Málaga")
+
+        assertEquals(listOf("Book flight to [Málaga]"), found("MALAGA"))
+    }
+
+    @Test
+    fun `search orders equal matches open first newest first`() = runTest {
+        for (title in listOf("mild salsa", "mild curry", "mild cheese")) repository.add(title)
+        repository.toggle(repository.tasks.first().single { it.title == "mild salsa" })
+
+        assertEquals(listOf("[mild] cheese", "[mild] curry", "[mild] salsa"), found("mil"))
+    }
+
+    @Test
+    fun `search for text without letters or digits finds nothing`() = runTest {
+        repository.add("milk")
+
+        assertEquals(emptyList(), found(" - "))
     }
 }
