@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -78,11 +79,13 @@ fun App(repository: TaskRepository) {
     val searching = Tasks.words(query).isNotEmpty()
     val scope = rememberCoroutineScope()
 
-    // Closing the keyboard, with Back for example, leaves no field focused.
+    // Closing the keyboard, with Back for example, leaves no field focused. snapshotFlow reads the inset, so the
+    // keyboard's animation doesn't recompose the screen on every frame.
     val focusManager = LocalFocusManager.current
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    LaunchedEffect(keyboardOpen) {
-        if (!keyboardOpen) focusManager.clearFocus()
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    LaunchedEffect(Unit) {
+        snapshotFlow { ime.getBottom(density) > 0 }.collect { open -> if (!open) focusManager.clearFocus() }
     }
 
     TodoTheme {
