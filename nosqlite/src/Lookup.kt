@@ -51,7 +51,7 @@ public sealed class Lookup(internal val collection: Collection) {
         override val condition: Where? = where
 
         override fun toString(): String = buildString {
-            append("$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}")
+            append("$index: ${listOfNotNull(terms.searchQuery(index).value, where).joinToString(" and ")}")
             if (weights.isNotEmpty()) append(weights.entries.joinToString(", ", ", weights "))
             if (marks.isNotEmpty()) append(marks.joinToString(", ", ", marks ") { it.field.field })
         }

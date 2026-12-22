@@ -10,6 +10,12 @@ internal sealed class Term {
 
     /** Any one of [terms]. */
     class AnyOf(val terms: List<Term>) : Term()
+
+    /** None of [terms]. */
+    class NoneOf(val terms: List<Term>) : Term()
+
+    /** Every one of [terms], each in one of [fields]. */
+    class InFields(val fields: List<Path>, val terms: List<Term>) : Term()
 }
 
 /** A field a search returns with its matched words marked, built in [SearchScope]. */
@@ -39,18 +45,29 @@ internal class SearchQuery(
  * "what".word                                  // the whole word
  * "categ".prefix                               // any word starting with it: category, categories
  * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
+ * noneOf { "java".word; "scala".word }         // neither: a document holding one of them is left out
+ * field("title") { "sqlite".word }             // only in title
  * weight("question", 2)                        // a match in question counts twice as much as one elsewhere
  * highlight("question", "<b>", "</b>")         // the question, matched words marked
  * snippet("answer", "<b>", "</b>")             // about ten words of the answer around its matches
  * ```
  * Every term written in the block must match, in any field and any order. Each one is quoted, so any text is safe to
- * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf`; a block
- * without terms, or an `anyOf` without any or with only such terms, matches nothing.
+ * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf` or a
+ * `noneOf`; a block without terms, or an `anyOf` or a `field` without any or with only such terms, matches nothing. A
+ * search with only `noneOf` terms matches nothing, and a `noneOf` without terms leaves nothing out.
  */
 @QueryDsl
 public class SearchScope internal constructor() : TermScope() {
     internal val weights: Map<Path, Int>
         field = mutableMapOf()
+
+    /**
+     * None of the terms written in [block]: `noneOf { "java".word; "scala".word }` leaves out every document that holds
+     * either. Its terms neither rank nor mark the documents found.
+     */
+    public fun noneOf(block: TermScope.() -> Unit) {
+        add(Term.NoneOf(TermScope().apply(block).terms))
+    }
 
     /**
      * How much a match in [field], one of the index's fields, counts toward a document's rank, against 1 for every
@@ -109,7 +126,16 @@ public open class TermScope internal constructor() {
         add(Term.AnyOf(TermScope().apply(block).terms))
     }
 
-    private fun add(term: Term) {
+    /**
+     * Every one of the terms written in [block], each in [field] or one of [fields], all of them the index's fields:
+     * `field("question") { "kotlin".prefix }` matches `kotlin` only in `question`. A field the index doesn't have holds
+     * nothing.
+     */
+    public fun field(field: String, vararg fields: String, block: TermScope.() -> Unit) {
+        add(Term.InFields(fields = (listOf(field) + fields).map(::Path), terms = TermScope().apply(block).terms))
+    }
+
+    internal fun add(term: Term) {
         terms += term
     }
 }

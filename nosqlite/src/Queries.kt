@@ -162,7 +162,7 @@ internal object Queries {
             (listOf(Fragment("SELECT rowid AS hit"), Fragment("rank")) + marks).joinToFragment(", ") +
             Fragment(
                 " FROM $fts WHERE $fts MATCH ? AND rank MATCH ?) ON $table.rowid = hit",
-                listOf(search.terms.searchQuery, SqlValue.Text(rank)),
+                listOf(search.terms.searchQuery(index), SqlValue.Text(rank)),
             )
         return hits + where(query.condition) + page(query)
     }
@@ -379,23 +379,42 @@ private fun Mark.sql(search: String, column: Int): Fragment = when (this) {
 }
 
 /**
- * These terms as an FTS5 query: each one quoted, so none is an operator, and all of them must match. Words and prefixes
- * stand side by side, where FTS5 drops one that the tokenizer reads as nothing, such as `!!`; an `anyOf` group needs an
- * explicit `AND`, which matches nothing when one side is empty.
+ * These terms of a search of [index] as an FTS5 query: each word quoted, so none is an operator. Every term must match,
+ * and a `noneOf` follows them as a `NOT`, which matches nothing when nothing comes before it.
  */
-internal val List<Term>.searchQuery: SqlValue.Text
-    get() {
-        val [groups, words] = partition { it is Term.AnyOf }
-        val parts = listOf(words.joinToString(" ") { it.match }).filter(String::isNotEmpty) + groups.map { it.match }
-        return SqlValue.Text(parts.joinToString(" AND ").ifEmpty { EMPTY_PHRASE })
-    }
+internal fun List<Term>.searchQuery(index: Index.Search): SqlValue.Text {
+    val [excluded, included] = partition { it is Term.NoneOf }
+    return SqlValue.Text(included.all(index) + excluded.joinToString("") { " NOT " + it.match(index) })
+}
 
-private val Term.match: String
-    get() = when (this) {
-        is Term.Word -> phrase(text)
-        is Term.Prefix -> phrase(text) + "*"
-        is Term.AnyOf -> "(" + terms.joinToString(" OR ") { it.match }.ifEmpty { EMPTY_PHRASE } + ")"
+/**
+ * Every one of these terms. Words and prefixes stand side by side, where FTS5 drops one that the tokenizer reads as
+ * nothing, such as `!!`; a group needs an explicit `AND`, which matches nothing when one side is empty.
+ */
+private fun List<Term>.all(index: Index.Search): String {
+    val [words, groups] = partition { it is Term.Word || it is Term.Prefix }
+    val parts = listOf(words.joinToString(" ") { it.match(index) }).filter(String::isNotEmpty) +
+        groups.map { it.match(index) }
+    return parts.joinToString(" AND ").ifEmpty { EMPTY_PHRASE }
+}
+
+private fun Term.match(index: Index.Search): String = when (this) {
+    is Term.Word -> phrase(text)
+    is Term.Prefix -> phrase(text) + "*"
+    is Term.AnyOf -> terms.any(index)
+    is Term.NoneOf -> terms.any(index)
+    is Term.InFields -> {
+        // A column filter of no column would be a syntax error, so fields the index doesn't have hold nothing.
+        val columns = fields.mapNotNull { field ->
+            index.fields.indexOfFirst { it.field == field.field }.takeIf { it >= 0 }?.let(index.columns::get)
+        }
+        if (columns.isEmpty()) EMPTY_PHRASE else columns.joinToString(" ", "{", "} : (") + terms.all(index) + ")"
     }
+}
+
+/** Any one of these terms, a group FTS5 drops the empty ones from. */
+private fun List<Term>.any(index: Index.Search): String =
+    "(" + joinToString(" OR ") { it.match(index) }.ifEmpty { EMPTY_PHRASE } + ")"
 
 // An empty phrase matches nothing, where an empty query or `()` would be a syntax error.
 private const val EMPTY_PHRASE = "\"\""

@@ -233,7 +233,9 @@ object Notes : Collection("notes") {
 
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")               // what Unicode61 splits words on
     fun active(text: String) = byText(where = { "archived" eq false }) {
-        for (word in text.split(nonWord)) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
+        val [excluded, included] = text.split(' ').partition { it.startsWith("-") } // -word leaves out a word
+        for (word in included.flatMap { it.split(nonWord) }) if (word.isNotEmpty()) anyOf { word.word; word.prefix }
+        noneOf { for (word in excluded.flatMap { it.split(nonWord) }) if (word.isNotEmpty()) word.word }
         weight("title", 2)                                        // a match in the title counts twice
     }
 }
@@ -242,6 +244,8 @@ db.read {
     Notes.byText("sqlite", "json").list<Note>()                // both words, best match first
     Notes.byText("new york", "pizza").list<Note>()             // a phrase and a word
     Notes.byText { "json".word; "categ".prefix }.list<Note>()  // json, and a word starting with categ
+    Notes.byText { "kotlin".word; noneOf { "java".word } }.list<Note>() // kotlin, but not java
+    Notes.byText { field("title") { "json".word } }.list<Note>()        // json in the title only
     Notes.active(text).list<Note> { limit(20) }
     Notes.byText("invoice").list<Note> { orderBy { time("updatedAt").desc } } // the newest of equal rank first
     Notes.titles("vied").list<Note>()                          // finds "Oviedo"
@@ -257,10 +261,17 @@ by side and in that order.
 In a block of terms, `"json".word` is a whole word, as words passed directly are, `"categ".prefix` any word starting
 with it, and `anyOf { }` any one of the terms in its block. Every term the block writes must match. A document matching
 more of an `anyOf`'s terms ranks higher, so `anyOf { "cat".word; "cat".prefix }` finds `Cat` and `Category`, `Cat`
-first. A term with no letters or digits, such as `-` (or, in a trigram index, one shorter than three characters), is
-ignored next to other words and inside an `anyOf`, but an `anyOf` left with no terms, an empty block, or only such terms
-find nothing. FTS5 can't leave out a group the tokenizer reads as nothing, so the app splits typed text into words of
-letters and digits first, as `active` does above.
+first. `noneOf { }` leaves out every document holding any of the terms in its block, terms that neither rank nor mark
+the documents found: `noneOf { "java".word; "scala".word }` finds neither. FTS5 can only leave terms out of others, so
+a search with only `noneOf` terms finds nothing, and a `noneOf` without terms leaves nothing out. `field("title") { }`
+matches the terms of its block only in `title`, and `field("title", "body") { }` each in either field; it goes
+anywhere a term does, inside `anyOf` and `noneOf` too, and a field the index doesn't have holds nothing.
+
+A term with no letters or digits, such as `-` (or, in a trigram index, one shorter than three characters), is ignored
+next to other words and inside an `anyOf` or a `noneOf`, but an `anyOf` or a `field` left with no terms, an empty
+block, or only such terms find nothing. FTS5 can't leave out a group the tokenizer reads as nothing, so the app splits
+typed text into words of letters and digits first, as `active` does above, which also turns a typed `-word` into a
+`noneOf`.
 
 A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
 block adds `where`, `select`, `orderBy`, `limit` and `offset`; to change documents, use an index or `byId`. Documents
