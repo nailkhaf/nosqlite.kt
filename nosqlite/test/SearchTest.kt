@@ -338,6 +338,66 @@ internal class SearchTest {
     }
 
     @Test
+    fun `noneOf leaves out every document holding one of its terms`() = runTest {
+        val db = database()
+
+        assertEquals(
+            listOf("Kotlin"),
+            db.titles(Notes.byText { "sqlite".word; noneOf { "jsonb".word; "draft".prefix } }),
+        )
+        assertEquals(
+            listOf("Draft about sqlite"),
+            db.titles(Notes.byText { "sqlite".word; noneOf { "jsonb".word }; noneOf { "multi".prefix } }),
+        )
+    }
+
+    @Test
+    fun `noneOf alone matches nothing and noneOf without terms leaves nothing out`() = runTest {
+        val db = database()
+        val sqlite = setOf("SQLite", "Kotlin", "Draft about sqlite")
+
+        assertEquals(emptyList(), db.titles(Notes.byText { noneOf { "jsonb".word } }))
+        assertEquals(emptyList(), db.titles(Notes.byText { "-".word; noneOf { "jsonb".word } }))
+        assertEquals(sqlite, db.titles(Notes.byText { "sqlite".word; noneOf {} }).toSet())
+        assertEquals(sqlite, db.titles(Notes.byText { "sqlite".word; noneOf { "-".word } }).toSet())
+    }
+
+    @Test
+    fun `field matches its terms only in the fields it names`() = runTest {
+        val db = database()
+
+        assertEquals(
+            setOf("SQLite", "Draft about sqlite"),
+            db.titles(Notes.byText { field("title") { "sqlite".word } }).toSet(),
+        )
+        assertEquals(setOf("SQLite", "Kotlin"), db.titles(Notes.byText { field("body") { "sqlite".word } }).toSet())
+        assertEquals(
+            listOf("Café in Oviedo"),
+            db.titles(Notes.byText { field("title") { "oviedo".word }; field("body") { "cach".prefix } }),
+        )
+        assertEquals(emptyList(), db.titles(Notes.byText { field("title") { "oviedo".word; "cach".prefix } }))
+        assertEquals(
+            listOf("Kotlin"),
+            db.titles(Notes.byText { "sqlite".word; noneOf { field("title") { "sqlite".word } } }),
+        )
+        assertEquals(
+            setOf("Kotlin", "Draft about sqlite"),
+            db.titles(
+                Notes.byText { anyOf { field("title") { "kotlin".word }; field("body") { "unfinished".word } } },
+            ).toSet(),
+        )
+    }
+
+    @Test
+    fun `a field the index does not have holds nothing`() = runTest {
+        val db = database()
+
+        assertEquals(emptyList(), db.titles(Notes.byText { field("day") { "3".word } }))
+        assertEquals(emptyList(), db.titles(Notes.byText { field("title") {} }))
+        assertEquals(listOf("Kotlin"), db.titles(Notes.byText { anyOf { field("day") { "3".word }; "kotlin".word } }))
+    }
+
+    @Test
     fun `highlight marks the matched words of a field and snippet the words around them`() = runTest {
         val db = database()
         val search = Notes.byText {
@@ -404,6 +464,10 @@ internal class SearchTest {
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"a\" \"b\"* AND (\"c\" OR (\"d\"))",
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
+        )
+        assertEquals(
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\" AND c1 : (\"c\"*) NOT (\"b\")",
+            Notes.byText { "a".word; noneOf { "b".word }; field("body") { "c".prefix } }.toString(),
         )
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2, marks body",

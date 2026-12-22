@@ -37,7 +37,7 @@ public sealed class Lookup(internal val collection: Collection) {
     }
 
     /**
-     * The documents of a full-text index that hold every one of [terms] and match a condition, made by calling the
+     * The documents of a full-text index that match every one of [terms] and a condition, made by calling the
      * index. A search is only read, and its reads come best match first, by its fields' [weights]; with [marks], each
      * document comes with its marked fields.
      */
@@ -51,7 +51,7 @@ public sealed class Lookup(internal val collection: Collection) {
         override val condition: Where? = where
 
         override fun toString(): String = buildString {
-            append("$index: ${listOfNotNull(terms.searchQuery.value, where).joinToString(" and ")}")
+            append("$index: ${listOfNotNull(terms.searchQuery(index).value, where).joinToString(" and ")}")
             if (weights.isNotEmpty()) append(weights.entries.joinToString(", ", ", weights "))
             if (marks.isNotEmpty()) append(marks.joinToString(", ", ", marks ") { it.field.field })
         }

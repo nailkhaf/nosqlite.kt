@@ -107,8 +107,9 @@ public sealed class Index(
          * entry is quoted, so any text is safe to pass, and one with several words is a phrase:
          * `byText("new york", "pizza")` finds the two words side by side, and `pizza` anywhere. Each entry matches as
          * the [tokenizer] reads it, whole words for [Tokenizer.Unicode61], any part for [Tokenizer.Trigram]. For words
-         * that come from the user's text, prefixes, alternatives or field weights, write them in the block of the
-         * other overload. Declare a function next to the index for each way it is meant to be used:
+         * that come from the user's text, prefixes, alternatives, words to leave out, a single field or field
+         * weights, write them in the block of the other overload. Declare a function next to the index for each way
+         * it is meant to be used:
          * ```
          * val byText = search("title", "body")
          * fun active(word: String) = byText(word) { "archived" eq false }
@@ -118,10 +119,10 @@ public sealed class Index(
             Lookup.Search(index = this, where = whereOrNull(where), terms = (listOf(word) + words).map(Term::Word))
 
         /**
-         * The documents whose indexed fields hold every one of the [terms] written in its block, that also match
-         * [where], as a [Lookup.Search]; reads come best match first, by the block's field weights. A word may be the
-         * start of a longer one, and `anyOf` matches any of several forms, a document matching more of them ranking
-         * higher:
+         * The documents that match every one of the [terms] written in its block, and also [where], as a
+         * [Lookup.Search]; reads come best match first, by the block's field weights. A word may be the start of a
+         * longer one, `anyOf` matches any of several forms, a document matching more of them ranking higher, `noneOf`
+         * leaves out the documents holding its terms, and `field` looks for its terms in one field; see [SearchScope]:
          * ```
          * fun active(words: List<String>) = byText(where = { "archived" eq false }) {
          *     for (word in words) anyOf { word.word; word.prefix }

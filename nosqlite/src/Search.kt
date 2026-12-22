@@ -10,6 +10,12 @@ internal sealed class Term {
 
     /** Any one of [terms]. */
     class AnyOf(val terms: List<Term>) : Term()
+
+    /** None of [terms]. */
+    class NoneOf(val terms: List<Term>) : Term()
+
+    /** Every one of [terms], in [field]. */
+    class InField(val field: Path, val terms: List<Term>) : Term()
 }
 
 /** A field a search returns with its matched words marked, built in [SearchScope]. */
@@ -22,8 +28,9 @@ internal sealed class Mark(val field: Path) {
 }
 
 /**
- * A read of a [Lookup.Search], for [Queries.searchSql]: the [index] to search, the [terms] every document found holds,
- * the field [weights] of its rank, the fields it [marks], and the read's [query] with the lookup's condition and order.
+ * A read of a [Lookup.Search], for [Queries.searchSql]: the [index] to search, the [terms] every document found
+ * matches, the field [weights] of its rank, the fields it [marks], and the read's [query] with the lookup's condition
+ * and order.
  */
 internal class SearchQuery(
     val index: Index.Search,
@@ -39,18 +46,30 @@ internal class SearchQuery(
  * "what".word                                  // the whole word
  * "categ".prefix                               // any word starting with it: category, categories
  * anyOf { "кошка".word; "кошк".prefix }        // either; a document matching more of them ranks higher
+ * noneOf { "java".word; "scala".word }         // neither: a document holding one of them is left out
+ * field("title") { "sqlite".word }             // only in title
  * weight("question", 2)                        // a match in question counts twice as much as one elsewhere
  * highlight("question", "<b>", "</b>")         // the question, matched words marked
  * snippet("answer", "<b>", "</b>")             // about ten words of the answer around its matches
  * ```
- * Every term written in the block must match, in any field and any order. Each one is quoted, so any text is safe to
- * pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside an `anyOf`; a block
- * without terms, or an `anyOf` without any or with only such terms, matches nothing.
+ * Every term written in the block must match, in any order and, outside a `field`, in any field. Each one is quoted,
+ * so any text is safe to pass. A term the tokenizer reads as nothing, such as `-`, is ignored next to words and inside
+ * an `anyOf` or a `noneOf`; a block without terms, or an `anyOf` or a `field` without any or with only such terms,
+ * matches nothing. A search with only `noneOf` terms matches nothing, and a `noneOf` without terms leaves nothing out.
  */
 @QueryDsl
 public class SearchScope internal constructor() : TermScope() {
     internal val weights: Map<Path, Int>
         field = mutableMapOf()
+
+    /**
+     * None of the terms written in [block]: `noneOf { "java".word; "scala".word }` leaves out every document that holds
+     * either. Its terms neither rank nor mark the documents found. It narrows what the block's other terms find, so on
+     * its own it finds nothing.
+     */
+    public fun noneOf(block: TermScope.() -> Unit) {
+        add(Term.NoneOf(TermScope().apply(block).terms))
+    }
 
     /**
      * How much a match in [field], one of the index's fields, counts toward a document's rank, against 1 for every
@@ -86,7 +105,7 @@ public class SearchScope internal constructor() : TermScope() {
     }
 }
 
-/** The terms of a search or of an `anyOf`; see [SearchScope]. */
+/** The terms of a search, or of an `anyOf`, a `noneOf` or a `field` in it; see [SearchScope]. */
 @QueryDsl
 public open class TermScope internal constructor() {
     internal val terms: List<Term>
@@ -109,7 +128,16 @@ public open class TermScope internal constructor() {
         add(Term.AnyOf(TermScope().apply(block).terms))
     }
 
-    private fun add(term: Term) {
+    /**
+     * Every one of the terms written in [block], in [field], one of the index's fields:
+     * `field("title") { "sql".prefix }` finds the documents with a word starting with `sql` in `title`. A field the
+     * index doesn't have holds nothing.
+     */
+    public fun field(field: String, block: TermScope.() -> Unit) {
+        add(Term.InField(field = Path(field), terms = TermScope().apply(block).terms))
+    }
+
+    internal fun add(term: Term) {
         terms += term
     }
 }
