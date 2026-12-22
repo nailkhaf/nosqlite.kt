@@ -136,7 +136,7 @@ internal object Queries {
         Fragment("SELECT ${document(query.fields)} FROM ${table(collection)}") + where(query.condition) + page(query)
 
     /**
-     * The documents of [search]'s index that hold its terms and that its query selects, joined with their [Rank],
+     * The documents of [search]'s index that match its terms and that its query selects, joined with their [Rank],
      * FTS5's `bm25` with its field weights, so the read can order by it: SQLite walks the matches and seeks each
      * document by rowid. With marks, each row is a JSON object of the document and the marked fields, which FTS5 makes
      * from the index's view.
@@ -403,13 +403,10 @@ private fun Term.match(index: Index.Search): String = when (this) {
     is Term.Prefix -> phrase(text) + "*"
     is Term.AnyOf -> terms.any(index)
     is Term.NoneOf -> terms.any(index)
-    is Term.InFields -> {
-        // A column filter of no column would be a syntax error, so fields the index doesn't have hold nothing.
-        val columns = fields.mapNotNull { field ->
-            index.fields.indexOfFirst { it.field == field.field }.takeIf { it >= 0 }?.let(index.columns::get)
-        }
-        if (columns.isEmpty()) EMPTY_PHRASE else columns.joinToString(" ", "{", "} : (") + terms.all(index) + ")"
-    }
+    // Naming a column the index doesn't have is an FTS5 error, so such a field is an empty phrase.
+    is Term.InField -> index.columns.getOrNull(index.fields.indexOfFirst { it.field == field.field })
+        ?.let { "$it : (${terms.all(index)})" }
+        ?: EMPTY_PHRASE
 }
 
 /** Any one of these terms, a group FTS5 drops the empty ones from. */

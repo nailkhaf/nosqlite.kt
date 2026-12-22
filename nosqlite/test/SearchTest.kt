@@ -373,8 +373,9 @@ internal class SearchTest {
         assertEquals(setOf("SQLite", "Kotlin"), db.titles(Notes.byText { field("body") { "sqlite".word } }).toSet())
         assertEquals(
             listOf("Café in Oviedo"),
-            db.titles(Notes.byText { field("title", "body") { "oviedo".word; "cach".prefix } }),
+            db.titles(Notes.byText { field("title") { "oviedo".word }; field("body") { "cach".prefix } }),
         )
+        assertEquals(emptyList(), db.titles(Notes.byText { field("title") { "oviedo".word; "cach".prefix } }))
         assertEquals(
             listOf("Kotlin"),
             db.titles(Notes.byText { "sqlite".word; noneOf { field("title") { "sqlite".word } } }),
@@ -393,7 +394,6 @@ internal class SearchTest {
 
         assertEquals(emptyList(), db.titles(Notes.byText { field("day") { "3".word } }))
         assertEquals(emptyList(), db.titles(Notes.byText { field("title") {} }))
-        assertEquals(listOf("Kotlin"), db.titles(Notes.byText { field("day", "title") { "kotlin".word } }))
         assertEquals(listOf("Kotlin"), db.titles(Notes.byText { anyOf { field("day") { "3".word }; "kotlin".word } }))
     }
 
@@ -466,8 +466,8 @@ internal class SearchTest {
             Notes.byText { anyOf { "c".word; anyOf { "d".word } }; "a".word; "b".prefix }.toString(),
         )
         assertEquals(
-            "search notes(title, body) unicode61 remove_diacritics 2: \"a\" AND {c1 c0} : (\"c\"*) NOT (\"b\")",
-            Notes.byText { "a".word; noneOf { "b".word }; field("body", "title") { "c".prefix } }.toString(),
+            "search notes(title, body) unicode61 remove_diacritics 2: \"a\" AND c1 : (\"c\"*) NOT (\"b\")",
+            Notes.byText { "a".word; noneOf { "b".word }; field("body") { "c".prefix } }.toString(),
         )
         assertEquals(
             "search notes(title, body) unicode61 remove_diacritics 2: \"a\", weights title=2, marks body",

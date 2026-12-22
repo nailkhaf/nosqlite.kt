@@ -264,8 +264,8 @@ more of an `anyOf`'s terms ranks higher, so `anyOf { "cat".word; "cat".prefix }`
 first. `noneOf { }` leaves out every document holding any of the terms in its block, terms that neither rank nor mark
 the documents found: `noneOf { "java".word; "scala".word }` finds neither. FTS5 can only leave terms out of others, so
 a search with only `noneOf` terms finds nothing, and a `noneOf` without terms leaves nothing out. `field("title") { }`
-matches the terms of its block only in `title`, and `field("title", "body") { }` each in either field; it goes
-anywhere a term does, inside `anyOf` and `noneOf` too, and a field the index doesn't have holds nothing.
+matches the terms of its block only in `title`; it goes anywhere a term does, inside `anyOf` and `noneOf` too, and a
+field the index doesn't have holds nothing.
 
 A term with no letters or digits, such as `-` (or, in a trigram index, one shorter than three characters), is ignored
 next to other words and inside an `anyOf` or a `noneOf`, but an `anyOf` or a `field` left with no terms, an empty
