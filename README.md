@@ -589,6 +589,16 @@ db.observe {
 }.collect { cards -> render(cards) }
 ```
 
+`observeChanges` emits `Unit` after every committed write that changed a collection, without running a query or
+emitting anything when collection starts. It works on one collection (`with(db) { Users.observeChanges() }`) or on
+several (`db.observeChanges(Users, Notes)`), emits once per commit that changes several watched collections, and folds
+writes that land while the collector is busy into one emission. Use it to invalidate an external cache or a paged source
+(such as AndroidX Paging's `PagingSource`) where in-place updates must be noticed without reading documents:
+
+```kotlin
+db.observeChanges(Users, Notes).collect { pagingSource.invalidate() }
+```
+
 ### Change tracking
 
 `Collection("contacts", tracked = true)` records every insert, update and delete in `nsq__pending_changes`.

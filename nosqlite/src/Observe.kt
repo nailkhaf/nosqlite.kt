@@ -2,8 +2,10 @@ package io.github.nailkhaf.nosqlite
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 
@@ -74,3 +76,25 @@ public fun <R> NoSqlite.observe(block: suspend context(ReadScope) () -> R): Flow
         versions.first { now -> read.any { now[it] != before[it] } }
     }
 }.distinctUntilChanged()
+
+/**
+ * Emits after every committed write that changed this collection, without reading it. Writes that land while the
+ * collector is busy are folded into one emission. Nothing is emitted when collection starts.
+ */
+context(db: NoSqlite)
+public fun Collection.observeChanges(): Flow<Unit> = db.observeChanges(this)
+
+/**
+ * Emits after every committed write that changed any of these collections, without reading them:
+ * `db.observeChanges(Users, Notes).collect { invalidate() }`. A write that changes several of them emits once, after
+ * it commits, and writes that land while the collector is busy are folded into one emission. Nothing is emitted when
+ * collection starts.
+ */
+public fun NoSqlite.observeChanges(first: Collection, vararg rest: Collection): Flow<Unit> {
+    val names = setOf(first.name) + rest.map { it.name }
+    return versions
+        .map { now -> names.map { now[it] } }
+        .distinctUntilChanged()
+        .drop(1)
+        .map {}
+}
