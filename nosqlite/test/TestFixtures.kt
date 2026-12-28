@@ -19,9 +19,19 @@ internal fun testPool(
 ): ConnectionPool = ConnectionPool(location, driver, Dispatchers.IO, Schema()) {}
 
 /** Runs [block] with a fresh database file in the temporary directory, deleted with its sidecars afterwards. */
-internal suspend fun <R> withTempFile(maxReaders: Int = 3, block: suspend (Location.File) -> R): R {
+internal suspend fun <R> withTempFile(
+    maxReaders: Int = 3,
+    walAutoCheckpointBytes: Long = 1024L * 1024,
+    walSizeLimitBytes: Long = 0,
+    block: suspend (Location.File) -> R,
+): R {
     val name = "nosqlite-test-${Random.nextLong().toULong()}.db"
-    val location = Location.File(maxReaders) { Path(SystemTemporaryDirectory, name).toString() }
+    val location = Location.File(
+        maxReaders = maxReaders,
+        walAutoCheckpointBytes = walAutoCheckpointBytes,
+        walSizeLimitBytes = walSizeLimitBytes,
+        path = { Path(SystemTemporaryDirectory, name).toString() },
+    )
     try {
         return block(location)
     } finally {
