@@ -125,7 +125,9 @@ A collection's name is permanent. Opening a database without listing a collectio
 and documents in place.
 
 `NoSqlite()` without a path is in memory. `NoSqlite(location, driver, dispatcher) { }` takes a `Location.File` with
-its number of readers, an `SQLiteDriver` and the dispatcher connections run on, `Dispatchers.IO` by default.
+its number of readers, WAL settings (`walAutoCheckpointBytes`, 1 MiB by default, and `walSizeLimitBytes`, 0 by default
+to truncate `-wal` when the WAL resets after a checkpoint), an `SQLiteDriver` and the dispatcher connections run on,
+`Dispatchers.IO` by default.
 `Location.File` and `NoSqlite(path)` take a path as `() -> String`, so Android can defer `filesDir` until a
 connection opens: `Location.File { filesDir.resolve("app.db").path }`, or
 `NoSqlite({ filesDir.resolve("app.db").path }) { }`.

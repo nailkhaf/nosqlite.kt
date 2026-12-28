@@ -66,7 +66,6 @@ internal class Connection(private val sqlite: SQLiteConnection) {
             "PRAGMA temp_store = MEMORY;",
             "PRAGMA busy_timeout = 5000;",
             "PRAGMA cache_size = -4000;",
-            "PRAGMA journal_size_limit = 4194304;",
         )
 
         /** Opens [location]; a [queryOnly] connection refuses to write. Opening a file blocks the thread. */
@@ -80,6 +79,13 @@ internal class Connection(private val sqlite: SQLiteConnection) {
             try {
                 requireSupported(sqlite.version())
                 for (pragma in PRAGMAS) sqlite.execSQL(pragma)
+                if (location is Location.File) {
+                    val pages = (location.walAutoCheckpointBytes / sqlite.pageSize())
+                        .coerceIn(1L, Int.MAX_VALUE.toLong())
+                        .toInt()
+                    sqlite.execSQL("PRAGMA wal_autocheckpoint = $pages;")
+                    sqlite.execSQL("PRAGMA journal_size_limit = ${location.walSizeLimitBytes};")
+                }
                 if (queryOnly) sqlite.execSQL("PRAGMA query_only = ON;")
             } catch (e: Throwable) {
                 sqlite.close()
@@ -89,3 +95,9 @@ internal class Connection(private val sqlite: SQLiteConnection) {
         }
     }
 }
+
+private fun SQLiteConnection.pageSize(): Long =
+    prepare("PRAGMA page_size;").use { statement ->
+        statement.step()
+        statement.getLong(0)
+    }

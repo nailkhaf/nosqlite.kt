@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -178,6 +180,100 @@ internal class ConnectionPoolTest {
         }
 
         assertEquals("Negative maxReaders: -1", error.message)
+    }
+
+    @Test
+    fun `invalid WAL settings are rejected`() {
+        val zeroCheckpoint = assertFailsWith<IllegalArgumentException> {
+            Location.File(walAutoCheckpointBytes = 0) { "test.db" }
+        }
+        val negativeCheckpoint = assertFailsWith<IllegalArgumentException> {
+            Location.File(walAutoCheckpointBytes = -1) { "test.db" }
+        }
+        val negativeSizeLimit = assertFailsWith<IllegalArgumentException> {
+            Location.File(walSizeLimitBytes = -1) { "test.db" }
+        }
+
+        assertEquals("walAutoCheckpointBytes must be positive: 0", zeroCheckpoint.message)
+        assertEquals("walAutoCheckpointBytes must be positive: -1", negativeCheckpoint.message)
+        assertEquals("Negative walSizeLimitBytes: -1", negativeSizeLimit.message)
+    }
+
+    @Test
+    fun `default WAL pragmas match Location File defaults`() = runTest {
+        withTempFile { location ->
+            val pool = testPool(location)
+
+            val [autoCheckpoint, sizeLimit] = pool.withWriter {
+                val pageSize = it.single("PRAGMA page_size;").toLong()
+                val expectedPages = (1024L * 1024 / pageSize).toString()
+                assertEquals(expectedPages, it.single("PRAGMA wal_autocheckpoint;"))
+                listOf(it.single("PRAGMA wal_autocheckpoint;"), it.single("PRAGMA journal_size_limit;"))
+            }
+
+            assertEquals("256", autoCheckpoint)
+            assertEquals("0", sizeLimit)
+            pool.close()
+        }
+    }
+
+    @Test
+    fun `custom WAL pragmas are applied and sub-page autocheckpoint clamps to one page`() = runTest {
+        withTempFile(walAutoCheckpointBytes = 256L * 1024, walSizeLimitBytes = 262_144L) { location ->
+            val pool = testPool(location)
+
+            val [writerCheckpoint, writerLimit] = pool.withWriter {
+                listOf(it.single("PRAGMA wal_autocheckpoint;"), it.single("PRAGMA journal_size_limit;"))
+            }
+            val [readerCheckpoint, readerLimit] = pool.withReader {
+                listOf(it.single("PRAGMA wal_autocheckpoint;"), it.single("PRAGMA journal_size_limit;"))
+            }
+
+            assertEquals("64", writerCheckpoint)
+            assertEquals("262144", writerLimit)
+            assertEquals("64", readerCheckpoint)
+            assertEquals("262144", readerLimit)
+            pool.close()
+        }
+
+        withTempFile(walAutoCheckpointBytes = 100L) { location ->
+            val pool = testPool(location)
+
+            val autoCheckpoint = pool.withWriter { it.single("PRAGMA wal_autocheckpoint;") }
+
+            assertEquals("1", autoCheckpoint)
+            pool.close()
+        }
+    }
+
+    @Test
+    fun `walSizeLimitBytes of 0 truncates the WAL file after autocheckpoint and next write`() = runTest {
+        withTempFile(walAutoCheckpointBytes = 16L * 1024, walSizeLimitBytes = 0) { location ->
+            val pool = testPool(location)
+            val walPath = Path("${location.path()}-wal")
+            val payload = "a".repeat(4000)
+
+            pool.withWriter { connection ->
+                connection.createTable()
+                connection.execute("BEGIN IMMEDIATE;")
+                repeat(50) { connection.insert(payload) }
+                connection.execute("COMMIT;")
+            }
+
+            val peakSize = SystemFileSystem.metadataOrNull(walPath)?.size ?: 0L
+            assertTrue(peakSize > 64L * 1024, "Expected WAL to grow past 64 KiB, was $peakSize")
+
+            pool.withWriter { connection ->
+                connection.insert("small")
+            }
+
+            val afterSize = SystemFileSystem.metadataOrNull(walPath)?.size ?: 0L
+            assertTrue(
+                afterSize < peakSize,
+                "Expected WAL to shrink after reset (peak=$peakSize, after=$afterSize)",
+            )
+            pool.close()
+        }
     }
 
     @Test
