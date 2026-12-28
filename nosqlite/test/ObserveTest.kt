@@ -344,4 +344,101 @@ internal class ObserveTest {
 
         assertEquals("users", error.collection)
     }
+
+    @Test
+    fun `observeChanges emits nothing when collection starts`() = runTest {
+        val db = database()
+        db.write { Users.insert(ada) }
+
+        val changes = collect(with(db) { Users.observeChanges() })
+
+        assertEquals(emptyList(), changes)
+    }
+
+    @Test
+    fun `observeChanges emits on insert, in-place update, upsert and delete`() = runTest {
+        val db = database()
+        val changes = collect(with(db) { Users.observeChanges() })
+
+        db.write { Users.insert(ada) }
+        db.write { Users.update(ada.copy(age = 37)) { "id" eq ada.id.toString() } }
+        db.write { Users.upsert(alan) }
+        db.write { Users.byId(ada.id).delete() }
+
+        assertEquals(4, changes.size)
+    }
+
+    @Test
+    fun `observeChanges over several collections emits once per write and ignores others`() = runTest {
+        val db = database()
+        val both = collect(db.observeChanges(Users, Notes))
+        val usersOnly = collect(with(db) { Users.observeChanges() })
+
+        db.write {
+            Users.insert(ada)
+            Notes.insert(note)
+        }
+        db.write { Notes.byId(uuid("note")).delete() }
+
+        assertEquals(2, both.size)
+        assertEquals(1, usersOnly.size)
+    }
+
+    @Test
+    fun `observeChanges folds writes landing while the collector is busy`() = runTest {
+        val db = database()
+        val changes = mutableListOf<Unit>()
+        backgroundScope.launch { with(db) { Users.observeChanges() }.toList(changes) }
+        runCurrent()
+
+        db.write { Users.insert(ada) }
+        db.write { Users.insert(alan) }
+        db.write { Users.insert(cid) }
+        runCurrent()
+
+        assertEquals(1, changes.size)
+    }
+
+    @Test
+    fun `observeChanges with a slow collector still sees a write followed by many to other collections`() = runTest {
+        val db = database()
+        val changes = mutableListOf<Unit>()
+        backgroundScope.launch { with(db) { Users.observeChanges() }.toList(changes) }
+        runCurrent()
+
+        db.write { Users.insert(ada) }
+        repeat(100) { i ->
+            db.write { Notes.insert(buildJsonObject { put("id", uuid("note-$i").toString()); put("text", "hi") }) }
+        }
+        runCurrent()
+
+        assertEquals(1, changes.size)
+    }
+
+    @Test
+    fun `observeChanges ignores writes that change nothing or roll back`() = runTest {
+        val db = database()
+        val changes = collect(with(db) { Users.observeChanges() })
+
+        assertFails {
+            db.write {
+                Users.insert(alan)
+                error("rollback")
+            }
+        }
+        db.write {
+            Notes.insert(note)
+            assertFails {
+                db.write {
+                    Users.insert(ada)
+                    error("rollback")
+                }
+            }
+        }
+        db.write { Users.delete { "age" gt 100 } }
+        db.write { Users.update(User(uuid("x"), 1)) { "id" eq uuid("nobody").toString() } }
+        db.write { Users.byId(uuid("nobody")).delete() }
+
+        assertEquals(emptyList(), changes)
+    }
 }
