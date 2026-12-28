@@ -59,6 +59,7 @@ allowed). Explicit API mode rejects public declarations without a visibility mod
 - DDL in `Queries.kt` uses `IF NOT EXISTS` and `IF EXISTS` everywhere.
 - New code follows the patterns of the code around it, with no special-case branches or errors for one feature.
 - No runtime guards against caller mistakes: document the behavior instead.
+- Test names run on Kotlin/Native (iOS): stick to plain words, spaces and hyphens (no commas, dots, parentheses or other punctuation that Native rejects).
 
 ## CI and protections
 
