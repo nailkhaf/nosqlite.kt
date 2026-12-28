@@ -356,7 +356,7 @@ internal class ObserveTest {
     }
 
     @Test
-    fun `observeChanges emits on insert, in-place update, upsert and delete`() = runTest {
+    fun `observeChanges emits on insert in-place update upsert and delete`() = runTest {
         val db = database()
         val changes = collect(with(db) { Users.observeChanges() })
 
