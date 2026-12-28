@@ -148,16 +148,22 @@ context(_: ReadScope)
 public suspend fun Collection.count(condition: Condition? = null): Long = count(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
-internal suspend fun Collection.count(condition: Where?): Long =
-    withConnection { Queries.count(name, condition).execute() }
+internal suspend fun Collection.count(condition: Where?): Long = count(Queries.count(name, condition))
+
+context(_: ReadScope)
+internal suspend fun Collection.count(statement: Statement<Unit, Long>): Long =
+    withConnection { statement.execute() }
 
 /** Whether any document matches [condition], or whether the collection has any without one. */
 context(_: ReadScope)
 public suspend fun Collection.exists(condition: Condition? = null): Boolean = exists(condition?.let(::whereOrNull))
 
 context(_: ReadScope)
-internal suspend fun Collection.exists(condition: Where?): Boolean =
-    withConnection { Queries.exists(name, condition).execute() }
+internal suspend fun Collection.exists(condition: Where?): Boolean = exists(Queries.exists(name, condition))
+
+context(_: ReadScope)
+internal suspend fun Collection.exists(statement: Statement<Unit, Boolean>): Boolean =
+    withConnection { statement.execute() }
 
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields

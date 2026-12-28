@@ -212,6 +212,89 @@ internal class SearchTest {
     }
 
     @Test
+    fun `count and exists count the matches and take a condition`() = runTest {
+        val db = database()
+
+        db.read {
+            assertEquals(3L, Notes.byText("sqlite").count())
+            assertTrue(Notes.byText("sqlite").exists())
+            assertEquals(0L, Notes.byText("nothing").count())
+            assertFalse(Notes.byText("nothing").exists())
+            assertEquals(0L, Notes.byText("").count())
+            assertFalse(Notes.byText("").exists())
+            assertEquals(0L, Notes.byText {}.count())
+            assertFalse(Notes.byText {}.exists())
+            assertEquals(2L, Notes.active("sqlite").count())
+            assertTrue(Notes.active("sqlite").exists())
+            assertEquals(2L, Notes.byText("sqlite").count { "day" gte 2 })
+            assertTrue(Notes.byText("sqlite").exists { "day" gte 2 })
+            assertEquals(1L, Notes.active("sqlite").count { "day" gte 2 })
+            assertTrue(Notes.active("sqlite").exists { "day" gte 2 })
+            assertFalse(Notes.active("sqlite").exists { "day" gt 10 })
+        }
+    }
+
+    @Test
+    fun `count and exists work with weights marks and term blocks`() = runTest {
+        val db = database()
+        val search = Notes.byText {
+            anyOf { "sqlite".word; "drive".prefix }
+            weight("title", 2)
+            highlight("title", "[", "]")
+            snippet("body", "<", ">")
+        }
+
+        assertEquals(3L, db.read { search.count() })
+        assertTrue(db.read { search.exists() })
+        assertEquals(2L, db.read { search.count { "archived" eq false } })
+        assertTrue(db.read { search.exists { "archived" eq false } })
+        assertFalse(db.read { search.exists { "day" gt 10 } })
+    }
+
+    @Test
+    fun `count and exists inside observe update after a write`() = runTest {
+        val db = database()
+        val noodles = Note(uuid("noodles"), "Noodles", "with sqlite")
+
+        val counts = db.observe { Notes.byText("noodles").count() }
+        val exists = db.observe { Notes.byText("noodles").exists() }
+        assertEquals(0L, counts.first())
+        assertFalse(exists.first())
+        db.write { Notes.insert(noodles) }
+
+        assertEquals(1L, counts.take(1).toList().single())
+        assertTrue(exists.take(1).toList().single())
+    }
+
+    @Test
+    fun `searchCount and searchExists use the full-text index without scanning the collection`() = runTest {
+        val db = database()
+        val condition = whereOrNull { "day" gt 1 }
+        val countPlan = db.explain(Queries.searchCount(Notes.byText, listOf(Term.Word("sqlite")), condition))
+        val existsPlan = db.explain(Queries.searchExists(Notes.byText, listOf(Term.Word("sqlite")), condition))
+
+        for (plan in listOf(countPlan, existsPlan)) {
+            assertFalse("SCAN nsq_notes" in plan, plan)
+            assertTrue("VIRTUAL TABLE" in plan, plan)
+        }
+    }
+
+    @Test
+    fun `count and exists of an undeclared collection are rejected`() = runTest {
+        val db = NoSqlite {}
+
+        val countError = assertFailsWith<NoSqliteException.CollectionNotDeclared> {
+            db.read { Notes.byText("sqlite").count() }
+        }
+        val existsError = assertFailsWith<NoSqliteException.CollectionNotDeclared> {
+            db.read { Notes.byText("sqlite").exists() }
+        }
+
+        assertEquals("notes", countError.collection)
+        assertEquals("notes", existsError.collection)
+    }
+
+    @Test
     fun `a trigram index matches part of a word`() = runTest {
         val db = database()
 

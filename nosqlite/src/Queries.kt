@@ -211,16 +211,51 @@ internal object Queries {
     }
 
     fun count(collection: String, condition: Where?): Statement<Unit, Long> =
-        (Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition) + ";").statement {
-            check(step()) { "count(*) returned no row" }
-            getLong(0)
-        }
+        count(Fragment("SELECT count(*) FROM ${table(collection)}") + where(condition) + ";")
+
+    /**
+     * How many documents of [index] hold [terms] and match [condition]. Drops rank, ordering and marks from
+     * [searchSql] while keeping the collection table in `FROM` so undeclared collections still map to
+     * [NoSqliteException.CollectionNotDeclared].
+     */
+    fun searchCount(index: Index.Search, terms: List<Term>, condition: Where?): Statement<Unit, Long> {
+        val fts = identifier(index.name)
+        val table = table(index.collection.name)
+        val hits = Fragment(
+            "SELECT count(*) FROM $table JOIN (SELECT rowid AS hit FROM $fts WHERE $fts MATCH ?) ON $table.rowid = hit",
+            listOf(terms.searchQuery(index)),
+        )
+        return count(hits + where(condition) + ";")
+    }
+
+    private fun count(select: Fragment): Statement<Unit, Long> = select.statement {
+        check(step()) { "count(*) returned no row" }
+        getLong(0)
+    }
 
     fun exists(collection: String, condition: Where?): Statement<Unit, Boolean> =
-        (Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition) + ");").statement {
-            check(step()) { "EXISTS returned no row" }
-            getLong(0) != 0L
-        }
+        exists(Fragment("SELECT EXISTS(SELECT 1 FROM ${table(collection)}") + where(condition) + ");")
+
+    /**
+     * Whether any document of [index] holds [terms] and matches [condition]. Drops rank, ordering and marks from
+     * [searchSql] while keeping the collection table in `FROM` so undeclared collections still map to
+     * [NoSqliteException.CollectionNotDeclared].
+     */
+    fun searchExists(index: Index.Search, terms: List<Term>, condition: Where?): Statement<Unit, Boolean> {
+        val fts = identifier(index.name)
+        val table = table(index.collection.name)
+        val hits = Fragment(
+            "SELECT EXISTS(SELECT 1 FROM $table " +
+                "JOIN (SELECT rowid AS hit FROM $fts WHERE $fts MATCH ?) ON $table.rowid = hit",
+            listOf(terms.searchQuery(index)),
+        )
+        return exists(hits + where(condition) + ");")
+    }
+
+    private fun exists(select: Fragment): Statement<Unit, Boolean> = select.statement {
+        check(step()) { "EXISTS returned no row" }
+        getLong(0) != 0L
+    }
 
     /** Applies the JSON as a merge patch to every match when [merge], or stores it as each whole document. */
     fun update(collection: String, json: String, merge: Boolean, condition: Where?): Statement<Unit, Int> {

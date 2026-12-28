@@ -275,8 +275,9 @@ block, or only such terms find nothing. FTS5 can't leave out a group the tokeniz
 typed text into words of letters and digits first, as `active` does above, which also turns a typed `-word` into a
 `noneOf`.
 
-A search is only read: `list`, `firstOrNull`, `stream`, `observe` and `explain` work as for an index, and its query
-block adds `where`, `select`, `orderBy`, `limit` and `offset`; to change documents, use an index or `byId`. Documents
+A search is only read: `list`, `firstOrNull`, `count`, `exists`, `stream`, `observe` and `explain` work as for an
+index, and its query block adds `where`, `select`, `orderBy`, `limit` and `offset`; to change documents, use an index or
+`byId`. Documents
 always come best match first, by FTS5's `bm25` rank, and an `orderBy` orders those of equal rank, such as
 `orderBy { "id".desc }` for the newest first; SQLite then sorts the matches, where without one FTS5 hands them over in
 rank order. Every field weighs the same, unless the block of terms gives one a weight: with `weight("title", 2)` a

@@ -165,6 +165,16 @@ context(_: ReadScope)
 public suspend fun <T> Lookup.Search.firstOrNull(serializer: KSerializer<T>, query: QueryBlock = {}): T? =
     collection.list(serializer, Queries.searchSql(withMatches(firstQuery(query)))).firstOrNull()
 
+/** How many documents are found; with [condition], how many of them match it as well. */
+context(_: ReadScope)
+public suspend fun Lookup.Search.count(condition: Condition? = null): Long =
+    collection.count(Queries.searchCount(index, terms, combine(this.condition, condition?.let(::whereOrNull))))
+
+/** Whether any document is found; with [condition], whether any of them matches it as well. */
+context(_: ReadScope)
+public suspend fun Lookup.Search.exists(condition: Condition? = null): Boolean =
+    collection.exists(Queries.searchExists(index, terms, combine(this.condition, condition?.let(::whereOrNull))))
+
 /** The documents found that [query] selects, as the cold [Flow] [Collection.stream] returns. */
 context(_: ReadScope)
 public inline fun <reified T> Lookup.Search.stream(noinline query: QueryBlock = {}): Flow<T> =
