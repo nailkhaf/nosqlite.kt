@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.Json
 
 /**
  * A document database. Every collection it serves is declared up front:
@@ -60,18 +59,6 @@ public class NoSqlite(
     public suspend fun delete() {
         close()
         location.delete()
-    }
-
-    /** Settings shared by every database. */
-    public companion object {
-        /**
-         * How documents are encoded and decoded: unknown keys are ignored, so a smaller class reads a projection, and
-         * nulls are written, so an update's merge patch removes the fields set to null.
-         */
-        public val Json: Json = Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
     }
 }
 

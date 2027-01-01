@@ -33,7 +33,7 @@ public sealed class NoSqliteException(message: String, cause: Throwable? = null)
         cause: Throwable,
     ) : NoSqliteException("Can't decode a document of '$collection': ${cause.message}", cause)
 
-    /** The driver's SQLite is [version], older than 3.45.0, the first with the JSONB functions storage needs. */
+    /** The driver's SQLite is [version], older than 3.51.0, the first with JSONB and `jsonb_each()`. */
     public class UnsupportedSqlite internal constructor(
         public val version: String,
     ) : NoSqliteException("SQLite $version is older than $MIN_SQLITE_VERSION; use BundledSQLiteDriver")

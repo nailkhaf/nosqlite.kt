@@ -183,7 +183,7 @@ internal object Queries {
     /**
      * The whole document when [fields] is empty, or only [fields] of it in its shape: an object of the fields, merged
      * into `{}` as a patch. A merge patch leaves out null members, which is what a field the document doesn't have
-     * reads as, and what a stored null is.
+     * reads as.
      */
     private fun document(fields: List<Field>): String =
         if (fields.isEmpty()) "json(data)" else "json_patch('{}', ${fields.selection(parent = "$")})"
@@ -257,9 +257,9 @@ internal object Queries {
         getLong(0) != 0L
     }
 
-    /** Applies the JSON as a merge patch to every match when [merge], or stores it as each whole document. */
+    /** Applies the JSON as a merge patch to every match when [merge], or replaces it with nulls stripped. */
     fun update(collection: String, json: String, merge: Boolean, condition: Where?): Statement<Unit, Int> {
-        val value = if (merge) "jsonb_patch(data, ?)" else "jsonb(?)"
+        val value = if (merge) "jsonb_patch(data, ?)" else "jsonb_patch('{}', ?)"
         return (Fragment("UPDATE ${table(collection)} SET data = $value", listOf(SqlValue.Text(json))) +
             where(condition) + RETURNING).statement(countRows)
     }
@@ -268,15 +268,18 @@ internal object Queries {
         (Fragment("DELETE FROM ${table(collection)}") + where(condition) + RETURNING).statement(countRows)
 
     /**
-     * Inserts the input JSON, or changes the document with the same id: applies it as a merge patch when [merge], and
-     * stores it as the whole document otherwise. An update rather than `REPLACE`, which would delete the row and fire
-     * the delete trigger.
+     * Inserts the input JSON with nulls stripped, or changes the document with the same id: applies the raw input as
+     * a merge patch when [merge] (so nulls still remove existing fields), and stores the stripped document otherwise.
+     * An update rather than `REPLACE`, which would delete the row and fire the delete trigger.
      */
     fun upsert(collection: String, merge: Boolean): Statement<String, Unit> = Statement(
-        sql = "INSERT INTO ${table(collection)} (data) VALUES (jsonb(?)) " +
+        sql = "INSERT INTO ${table(collection)} (data) VALUES (jsonb_patch('{}', ?)) " +
             "ON CONFLICT ($ID_VALUE) DO UPDATE SET data = " +
-            "${if (merge) "jsonb_patch(data, excluded.data)" else "excluded.data"};",
-        encode = { json -> bindText(1, json) },
+            "${if (merge) "jsonb_patch(data, ?)" else "excluded.data"};",
+        encode = { json ->
+            bindText(1, json)
+            if (merge) bindText(2, json)
+        },
         decode = { step() },
     )
 
@@ -296,7 +299,7 @@ internal object Queries {
     """.trimIndent())
 
     fun insert(collection: String): Statement<String, Unit> = Statement(
-        sql = "INSERT INTO ${table(collection)} (data) VALUES (jsonb(?));",
+        sql = "INSERT INTO ${table(collection)} (data) VALUES (jsonb_patch('{}', ?));",
         encode = { json -> bindText(1, json) },
         decode = { step() },
     )
@@ -306,8 +309,8 @@ internal object Queries {
         CREATE TABLE IF NOT EXISTS ${identifier(PENDING_CHANGES)} (
             id BLOB NOT NULL PRIMARY KEY DEFAULT (randomblob(16)),
             collection TEXT NOT NULL,
-            before BLOB,
-            after BLOB,
+            document_id TEXT NOT NULL,
+            patch BLOB,
             timestamp INTEGER NOT NULL
         ) STRICT;
         """.trimIndent(),
@@ -316,7 +319,7 @@ internal object Queries {
     /** Binds the limit and the offset. */
     val pendingChanges: Statement<Pair<Int, Int>, List<PendingChange>> = Statement(
         sql = """
-            SELECT id, collection, json(before), json(after), timestamp
+            SELECT id, collection, document_id, json(patch), timestamp
             FROM ${identifier(PENDING_CHANGES)} ORDER BY rowid LIMIT ? OFFSET ?;
         """.trimIndent(),
         encode = { [limit, offset] ->
@@ -327,8 +330,8 @@ internal object Queries {
             PendingChange(
                 id = Uuid.fromByteArray(getBlob(0)),
                 collection = getText(1),
-                before = jsonObjectOrNull(2),
-                after = jsonObjectOrNull(3),
+                documentId = Uuid.parse(getText(2)),
+                patch = jsonObjectOrNull(3),
                 timestamp = Instant.fromEpochMilliseconds(getLong(4)),
             )
         },
@@ -360,14 +363,15 @@ internal object Queries {
     /**
      * Temp triggers `nsq_<collection>_insert`, `_update` and `_delete` that append the change unless the untracked
      * flag is set. A trigger stored in main cannot read a temp table, and INSERT/UPDATE/DELETE inside a trigger
-     * reject database-qualified names, so the body stays unqualified. An update whose JSONB did not change records
-     * nothing.
+     * reject database-qualified names, so the body stays unqualified. An insert stores the whole document, a delete
+     * stores a `NULL` patch and an update builds a recursive JSON merge patch of the changed fields (recording
+     * nothing when no field differs, including object key-order-only rewrites outside arrays).
      */
     fun trackingTriggers(collection: String): List<Command<Unit>> {
         val table = "main.${table(collection)}"
         val name = SqlValue.Text(collection).literal
         val guard = "WHEN NOT (SELECT untracked FROM ${identifier(TRACKING_STATE)})"
-        val record = "INSERT INTO ${identifier(PENDING_CHANGES)} (collection, before, after, timestamp) VALUES"
+        val record = "INSERT INTO ${identifier(PENDING_CHANGES)} (collection, document_id, patch, timestamp)"
         val now = "CAST(unixepoch('subsec') * 1000 AS INTEGER)"
         return listOf(
             command("""
@@ -375,7 +379,7 @@ internal object Queries {
             AFTER INSERT ON $table
             $guard
             BEGIN
-                $record ($name, NULL, NEW.data, $now);
+                $record VALUES ($name, NEW.data ->> '$.$ID', NEW.data, $now);
             END;
             """.trimIndent()),
             command("""
@@ -383,7 +387,54 @@ internal object Queries {
             AFTER UPDATE ON $table
             $guard AND OLD.data IS NOT NEW.data
             BEGIN
-                $record ($name, OLD.data, NEW.data, $now);
+                $record
+                WITH RECURSIVE
+                objects(path, old_obj, new_obj) AS (
+                    SELECT '$', OLD.data, NEW.data
+                    UNION ALL
+                    SELECT
+                        o.path || '.' || json_quote(ne.key),
+                        jsonb_extract(o.old_obj, '$.' || json_quote(ne.key)),
+                        ne.value
+                    FROM objects AS o, jsonb_each(o.new_obj) AS ne
+                    WHERE ne.type = 'object'
+                      AND json_type(o.old_obj, '$.' || json_quote(ne.key)) = 'object'
+                      AND jsonb_extract(o.old_obj, '$.' || json_quote(ne.key)) IS NOT ne.value
+                ),
+                diffs(n, path, val) AS (
+                    SELECT row_number() OVER (), path, val
+                    FROM (
+                        SELECT
+                            o.path || '.' || json_quote(ne.key) AS path,
+                            CASE ne.type
+                                WHEN 'true' THEN jsonb('true')
+                                WHEN 'false' THEN jsonb('false')
+                                ELSE ne.value
+                            END AS val
+                        FROM objects AS o, jsonb_each(o.new_obj) AS ne
+                        WHERE json_type(o.old_obj, '$.' || json_quote(ne.key)) IS NOT ne.type
+                           OR (ne.type != 'object'
+                               AND jsonb_extract(o.old_obj, '$.' || json_quote(ne.key)) IS NOT ne.value)
+                        UNION ALL
+                        SELECT
+                            o.path || '.' || json_quote(oe.key) AS path,
+                            NULL AS val
+                        FROM objects AS o, jsonb_each(o.old_obj) AS oe
+                        WHERE json_type(o.new_obj, '$.' || json_quote(oe.key)) IS NULL
+                    )
+                ),
+                folded(n, patch) AS (
+                    SELECT 0, jsonb('{}')
+                    UNION ALL
+                    SELECT d.n, jsonb_set(f.patch, d.path, d.val)
+                    FROM folded AS f
+                    JOIN diffs AS d ON d.n = f.n + 1
+                )
+                SELECT $name, NEW.data ->> '$.$ID', patch, $now
+                FROM folded
+                WHERE n > 0
+                ORDER BY n DESC
+                LIMIT 1;
             END;
             """.trimIndent()),
             command("""
@@ -391,7 +442,7 @@ internal object Queries {
             AFTER DELETE ON $table
             $guard
             BEGIN
-                $record ($name, OLD.data, NULL, $now);
+                $record VALUES ($name, OLD.data ->> '$.$ID', NULL, $now);
             END;
             """.trimIndent()),
         )
@@ -477,5 +528,5 @@ private val countRows: SQLiteStatement.() -> Int = {
 
 private fun SQLiteStatement.jsonObjectOrNull(index: Int): JsonObject? {
     if (isNull(index)) return null
-    return NoSqlite.Json.parseToJsonElement(getText(index)) as JsonObject
+    return DecodeJson.parseToJsonElement(getText(index)) as JsonObject
 }

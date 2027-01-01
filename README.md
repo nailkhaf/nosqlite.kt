@@ -131,8 +131,8 @@ to truncate `-wal` when the WAL resets after a checkpoint), an `SQLiteDriver` an
 `Location.File` and `NoSqlite(path)` take a path as `() -> String`, so Android can defer `filesDir` until a
 connection opens: `Location.File { filesDir.resolve("app.db").path }`, or
 `NoSqlite({ filesDir.resolve("app.db").path }) { }`.
-The driver's SQLite must be 3.45 or newer for JSONB; the default `BundledSQLiteDriver` ships 3.50, and an older one
-fails to open with `NoSqliteException.UnsupportedSqlite`.
+The driver's SQLite must be 3.51 or newer, for JSONB and `jsonb_each()`; the default `BundledSQLiteDriver` ships 3.53,
+and an older one fails to open with `NoSqliteException.UnsupportedSqlite`.
 `db.close()` closes its connections; `db.delete()` closes them and deletes the file with its WAL sidecars.
 
 ### Fields
@@ -355,9 +355,11 @@ Inside `db.write { }`:
 - `upsert(value)` inserts the document, or updates the one with its id as `update` does.
 
 `update` and `upsert` take `merge = false` to store the value as the whole document instead; with `update` the value
-must carry each match's id, since an id never changes. A merge patch replaces lists and merges maps like any object,
-so it never removes a field the value leaves out: to drop a field removed from the class, a map key or a sealed
-subtype's old fields, write the document with `merge = false`.
+must carry each match's id, since an id never changes. `null` object fields are never stored: `insert`, `upsert` and
+`update` (with or without `merge`) omit `null` fields at every object depth outside arrays, so missing and `null` are
+always the same. A merge patch replaces lists and merges maps like any object, so it never removes a field the value
+leaves out: to drop a field removed from the class, a map key or a sealed subtype's old fields, write the document with
+`merge = false`.
 
 To change a few fields without the whole class, pass a `JsonObject` as the patch:
 `Users.byId(adaId).update(buildJsonObject { put("age", 37) })`.
@@ -381,8 +383,9 @@ parallel first and write them in one sequential block.
 
 A collection holds JSON, not a type: every read, lookup and `observe` names the type it decodes to, `list<User>()`,
 `get<UserSummary>()` or `list<JsonObject>()` for the raw documents, and each takes a `KSerializer` instead, as in
-`list(User.serializer())`. Unknown keys are ignored, so a smaller class reads a projection; a document missing a field
-the class requires fails with `NoSqliteException.DecodingFailed`.
+`list(User.serializer())`. Unknown keys are ignored, so a smaller class reads a projection. Missing fields decode as
+`null` for nullable properties without a default; a nullable property with a non-null default takes its default, and a
+document missing a required non-nullable field fails with `NoSqliteException.DecodingFailed`.
 
 Because `update` and `upsert` [merge](#writes), an app can store what a newer backend sent, update it through its own
 class, and send it back with the fields it doesn't know yet:
@@ -464,8 +467,8 @@ types `isIn` takes:
 
 `select("id", "name.last")` reads only those fields of each document, in its shape
 (`{"id": …, "name": {"last": …}}`), so a smaller class decodes them and the rest is never parsed in Kotlin. SQLite
-still reads the stored document. A selected field that a document doesn't have, or stores as `null`, is left out, so
-the class default applies: give a nullable property a default, as in `val nickname: String? = null`.
+still reads the stored document. A selected field that a document doesn't have is left out, so a nullable property
+without a default decodes as `null` and a property with a default takes its default.
 `select` works in every read that takes a query: `list`, `firstOrNull`, `stream` and `observe`.
 
 `select<T>()` takes the fields from a class instead: exactly what the class decodes, at every depth. A property that
@@ -602,11 +605,14 @@ db.observeChanges(Users, Notes).collect { pagingSource.invalidate() }
 ### Change tracking
 
 `Collection("contacts", tracked = true)` records every insert, update and delete in `nsq__pending_changes`.
-Each row has an `id`, the document before the change, and the document after it. `id` is the row's primary key: 16
-random bytes, read as a `Uuid`, assigned when the change is recorded and never changed, so a retried upload writes the
-same remote document.
-An insert has no before. A delete has no after. An update has both. `documentId` is the `id` of after, or of before when
-after is null, as a `Uuid`. An update that does not change the stored document records nothing.
+Each `PendingChange` has an `id`, the `collection` name, the `documentId` as a `Uuid`, a `patch` and a
+`timestamp`. `id` is the row's primary key: 16 random bytes, read as a `Uuid`, assigned when the change is recorded
+and never changed, so a retried upload writes the same remote document.
+
+`patch` is the whole document for an insert, `null` for a delete, and a JSON merge patch of the changed fields for
+an update. Update patches recurse into nested objects, replace arrays whole, use `null` for removed fields and omit
+`id`. An update that changes nothing, including a rewrite that only reorders object keys outside arrays, records
+nothing.
 
 ```kotlin
 object Contacts : Collection("contacts", tracked = true)
@@ -618,7 +624,8 @@ sync(changes)
 db.write { removePendingChanges(changes) }
 
 db.write(untracked = true) {
-    upsert("contacts", incoming, merge = false)
+    upsert("contacts", incoming, merge = false) // full document from elsewhere
+    upsert("contacts", incomingPatch)           // merge patch carrying the document's id
     delete("contacts", removedId)
 }
 ```
@@ -647,7 +654,7 @@ tracked records nothing. Rows queued before a collection stopped being tracked s
 To apply changes from elsewhere without recording them, write in `write(untracked = true)`, which records nothing and
 does not nest inside another write. `upsert(name, document, merge)` and `delete(name, id)` are `upsert` and `delete`
 addressed by the collection's name, for code that has only the name, such as a replicator. With `merge = false` the
-document replaces the stored one whole, so fields it leaves out are removed and `null` fields are kept. A name the
+document replaces the stored one whole, so fields it leaves out or sets to `null` are removed. A name the
 schema does not have gets its table, id index and id trigger, so its ids stay immutable, and the schema keeps that
 name once the write commits. `delete` of a collection that has no table does nothing. A typed write or a read whose
 table does not exist still fails with `CollectionNotDeclared`.

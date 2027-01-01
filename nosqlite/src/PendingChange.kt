@@ -2,7 +2,6 @@ package io.github.nailkhaf.nosqlite
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -15,25 +14,20 @@ public data class PendingChange(
     public val id: Uuid,
     /** The collection's name. */
     public val collection: String,
-    /** The document before the change; `null` for an insert. */
-    public val before: JsonObject?,
-    /** The document after the change; `null` for a delete. */
-    public val after: JsonObject?,
+    /** The changed document's `id`. */
+    public val documentId: Uuid,
+    /**
+     * The whole document for an insert (carrying `id`), a JSON merge patch of the changed fields for an update
+     * (nested objects diffed recursively, arrays replaced whole, `null` for removed fields and `id` omitted) or
+     * `null` for a delete.
+     */
+    public val patch: JsonObject?,
     /** When it was recorded, by SQLite's clock, in milliseconds. */
     public val timestamp: Instant,
 )
 
 /** The version key [removePendingChanges] bumps. A collection name can't contain `-`, so none can match it. */
 internal const val PENDING_CHANGES_REMOVED: String = "pending-changes-removed"
-
-/** The document's `id`, taken from [PendingChange.after], or from [PendingChange.before] when that is null. */
-public val PendingChange.documentId: Uuid
-    get() {
-        val document = after ?: before ?: error("A pending change has no document")
-        val id = document["id"]
-        require(id is JsonPrimitive && id.isString) { "A pending change document has no string id" }
-        return Uuid.parse(id.content)
-    }
 
 /**
  * The pending changes recorded so far, in the order they were recorded: at most [limit], after skipping [offset].
