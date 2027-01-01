@@ -192,7 +192,7 @@ internal class SearchIndexTest {
 
         db.write {
             Notes.upsert(cafe.copy(title = "Café in Avilés"))
-            upsert("notes", NoSqlite.Json.encodeToJsonElement(Note.serializer(), kotlin).jsonObject)
+            upsert("notes", EncodeJson.encodeToJsonElement(Note.serializer(), kotlin).jsonObject)
         }
 
         assertEquals(listOf("Café in Avilés"), db.matches(Notes.byText, "aviles"))

@@ -2,8 +2,8 @@ package io.github.nailkhaf.nosqlite
 
 import androidx.sqlite.SQLiteConnection
 
-/** The oldest SQLite with `jsonb()` and `jsonb_patch()`. */
-internal const val MIN_SQLITE_VERSION: String = "3.45.0"
+/** The oldest SQLite with JSONB and `jsonb_each()`. */
+internal const val MIN_SQLITE_VERSION: String = "3.51.0"
 
 internal fun SQLiteConnection.version(): String =
     prepare("SELECT sqlite_version()").use { statement ->

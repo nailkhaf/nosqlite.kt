@@ -385,7 +385,7 @@ internal class ProjectionTest {
         val replacement = Profile(ada, Address("Rome"), mapOf("theme" to "light"))
         db.write { Profiles.byId(ada).update(replacement, merge = false) }
 
-        val expected = json("""{"id":"$ada","address":{"city":"Rome"},"settings":{"theme":"light"},"nickname":null}""")
+        val expected = json("""{"id":"$ada","address":{"city":"Rome"},"settings":{"theme":"light"}}""")
         assertEquals(expected, db.stored())
     }
 
@@ -404,7 +404,7 @@ internal class ProjectionTest {
              "nickname":"countess","plan":"pro"}
             """,
         )
-        val inserted = json("""{"id":"$alan","address":{"city":"Wilmslow"},"settings":{},"nickname":null}""")
+        val inserted = json("""{"id":"$alan","address":{"city":"Wilmslow"},"settings":{}}""")
         assertEquals(listOf(kept, inserted), db.read { Profiles.list<JsonObject>() })
     }
 

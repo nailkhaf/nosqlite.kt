@@ -323,12 +323,15 @@ internal class LookupTest {
         assertEquals(listOf(ada.copy(age = 37), alan, grace, byron, carol), db.read { Users.list<User>() })
         assertEquals(listOf(listOf("1")), db.querySql("SELECT rowid FROM nsq_users WHERE data ->> '$.id' = '${ada.id}'"))
 
-        // androidx.sqlite binds by ordinal; named ?1 would leave the jsonb(?) slot unbound.
+        // androidx.sqlite binds by ordinal; named ?1 would leave the second slot unbound.
         val merge = Queries.upsert(Users.name, merge = true).sql
         val replace = Queries.upsert(Users.name, merge = false).sql
-        assertTrue("jsonb(?)" in merge, merge)
-        assertTrue("jsonb(?)" in replace, replace)
+        assertTrue("jsonb_patch('{}', ?)" in merge, merge)
+        assertTrue("jsonb_patch(data, ?)" in merge, merge)
+        assertTrue("jsonb_patch('{}', ?)" in replace, replace)
+        assertTrue("excluded.data" in replace, replace)
         assertFalse("?1" in merge, merge)
+        assertFalse("?2" in merge, merge)
         assertFalse("?1" in replace, replace)
     }
 

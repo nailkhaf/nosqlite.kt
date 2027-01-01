@@ -345,7 +345,7 @@ internal class StorageTest {
         )
         assertEquals(2L, db.read { Notes.count() })
         assertEquals(
-            listOf(listOf("""{"id":"${uuid("note")}","done":true,"tag":null}""")),
+            listOf(listOf("""{"id":"${uuid("note")}","done":true}""")),
             db.querySql("""SELECT json(data) FROM nsq_notes WHERE data ->> '$.id' = '${uuid("note")}'"""),
         )
         assertTrue("notes" in db.pool().schema)
@@ -636,6 +636,44 @@ internal class StorageTest {
 
         assertEquals("adults", error.collection)
         assertEquals("Can't decode a document of 'adults': Too young: 17", error.message)
+    }
+
+    @Test
+    fun `nullable properties without defaults decode omitted fields as null`() = runTest {
+        @Serializable
+        data class Profile(
+            val id: Uuid,
+            val name: String,
+            val nickname: String?,
+            val tag: String? = "default",
+        )
+
+        val db = NoSqlite { +People }
+        val id = uuid("profile")
+        val initial = Profile(id, "Ada", nickname = null, tag = null)
+
+        db.write { People.insert(initial) }
+        assertEquals(Profile(id, "Ada", nickname = null, tag = "default"), db.read { People.byId(id).get<Profile>() })
+        assertEquals(
+            listOf(listOf("""{"id":"$id","name":"Ada"}""")),
+            db.querySql("""SELECT json(data) FROM nsq_people WHERE data ->> '$.id' = '$id'"""),
+        )
+
+        db.write { People.byId(id).update(Profile(id, "Ada Lovelace", nickname = null, tag = null), merge = false) }
+        assertEquals(
+            Profile(id, "Ada Lovelace", nickname = null, tag = "default"),
+            db.read { People.byId(id).get<Profile>() },
+        )
+        assertEquals(
+            listOf(Profile(id, "Ada Lovelace", nickname = null, tag = "default")),
+            db.read { People.list<Profile> { select<Profile>() } },
+        )
+
+        val missingRequired = uuid("missing")
+        db.pool().writeSql {
+            execute("""INSERT INTO nsq_people (data) VALUES (jsonb('{"id":"$missingRequired"}'))""")
+        }
+        assertFailsWith<NoSqliteException.DecodingFailed> { db.read { People.byId(missingRequired).get<Profile>() } }
     }
 }
 

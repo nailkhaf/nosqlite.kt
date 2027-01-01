@@ -3,6 +3,7 @@ package io.github.nailkhaf.nosqlite
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
 import kotlin.uuid.Uuid
@@ -89,7 +90,9 @@ internal fun requireCollectionName(name: String) {
     }
 }
 
-/** Inserts [value] as a new document; it must encode to a JSON object. */
+/**
+ * Inserts [value] as a new document; it must encode to a JSON object. `null` object fields outside arrays are omitted.
+ */
 context(_: WriteScope)
 public suspend inline fun <reified T> Collection.insert(value: T): Unit = insert(serializer(), value)
 
@@ -167,9 +170,9 @@ internal suspend fun Collection.exists(statement: Statement<Unit, Boolean>): Boo
 
 /**
  * Updates every document matching [condition] with [value]. With [merge], [value] is a JSON merge patch: its fields
- * replace theirs, a `null` removes one, and the rest are kept. Without it, [value] replaces each document whole and
- * must carry its id. Returns how many were updated. A [condition] block that writes no condition is an error, so it
- * never updates every document.
+ * replace theirs, a `null` removes one, and the rest are kept. Without it, [value] replaces each document whole
+ * (omitting `null` object fields outside arrays) and must carry its id. Returns how many were updated. A [condition]
+ * block that writes no condition is an error, so it never updates every document.
  */
 context(_: WriteScope)
 public suspend inline fun <reified T> Collection.update(
@@ -202,7 +205,8 @@ internal suspend fun <T> Collection.update(
 
 /**
  * Inserts [value], or changes the document with its id: with [merge] it applies [value] as a JSON merge patch, as
- * `update` does, and without it stores [value] as the whole document. [value] must carry an id.
+ * `update` does, and without it stores [value] as the whole document (omitting `null` object fields outside arrays).
+ * [value] must carry an id.
  */
 context(_: WriteScope)
 public suspend inline fun <reified T> Collection.upsert(value: T, merge: Boolean = true): Unit =
@@ -225,7 +229,7 @@ context(_: WriteScope)
 public suspend fun upsert(collection: String, document: JsonObject, merge: Boolean = true) {
     requireCollectionName(collection)
     ensureTable(collection)
-    val json = NoSqlite.Json.encodeToString(serializer<JsonObject>(), document)
+    val json = EncodeJson.encodeToString(serializer<JsonObject>(), document)
     withWriteConnection(collection) { Queries.upsert(collection, merge).execute(json) }
     changed(collection)
 }
@@ -265,8 +269,22 @@ public suspend fun delete(collection: String, id: Uuid): Boolean {
 // Collection names are SQL identifiers, so they are part of the SQL text, quoted; everything else is bound.
 internal fun table(name: String): String = identifier(tableName(name))
 
+/** How documents are encoded: defaults and nulls are written, so a merge patch removes fields set to null. */
+internal val EncodeJson: Json = Json {
+    encodeDefaults = true
+}
+
+/**
+ * How documents are decoded: unknown keys are ignored for projections, and missing fields decode as `null` for
+ * nullable properties without a default.
+ */
+internal val DecodeJson: Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
 internal fun <T> Collection.encode(serializer: KSerializer<T>, value: T): String {
-    val json = NoSqlite.Json.encodeToString(serializer, value)
+    val json = EncodeJson.encodeToString(serializer, value)
     require(json.startsWith('{')) { "A document of '$name' must be a JSON object, not $json" }
     return json
 }
@@ -276,7 +294,7 @@ internal fun <T> Collection.encode(serializer: KSerializer<T>, value: T): String
  * Custom serializers and init blocks fail with any exception, not only SerializationException.
  */
 internal fun <T> decode(collection: String, serializer: KSerializer<T>, row: SQLiteStatement): T = try {
-    NoSqlite.Json.decodeFromString(serializer, row.getText(0))
+    DecodeJson.decodeFromString(serializer, row.getText(0))
 } catch (e: Exception) {
     throw NoSqliteException.DecodingFailed(collection, e)
 }
